@@ -1,0 +1,36 @@
+appId: np.gov.birendranagarmun.bgtracker
+productName: Birendranagar BG Tracker
+copyright: Copyright © 2026 Birendranagar Municipality, Surkhet, Nepal
+directories:
+  output: release
+  buildResources: assets
+files:
+  - dist/**/*
+  - dist-electron/**/*
+  - database/schema.sql
+  - package.json
+asarUnpack:
+  - "**/*.node"
+  - "**/better-sqlite3/**"
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+    - target: portable
+      arch:
+        - x64
+  icon: assets/icon.png
+nsis:
+  artifactName: "${productName}-${version}-Setup-${arch}.${ext}"
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Birendranagar BG Tracker
+  uninstallDisplayName: Birendranagar Bank Guarantee Tracker
+portable:
+  artifactName: "${productName}-${version}-Portable-${arch}.${ext}"
+extraMetadata:
+  main: dist-electron/electron/main.js

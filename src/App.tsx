@@ -1,0 +1,627 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  Bell,
+  FileSpreadsheet,
+  HardDrive,
+  History,
+  LayoutDashboard,
+  Lock,
+  Mail,
+  Plus,
+  Printer,
+  Settings,
+  ShieldCheck,
+} from 'lucide-react';
+import { AuditLogView } from './components/AuditLogView';
+import { DashboardView } from './components/DashboardView';
+import {
+  GuaranteeDetailDrawer,
+  type LifecycleActionKind,
+} from './components/GuaranteeDetailDrawer';
+import { GuaranteeFormModal } from './components/GuaranteeFormModal';
+import { GuaranteesView } from './components/GuaranteesView';
+import { LifecycleActionModal } from './components/LifecycleActionModal';
+import { LockScreen } from './components/LockScreen';
+import { MunicipalCrest } from './components/MunicipalCrest';
+import { OfficialLettersView } from './components/OfficialLettersView';
+import { ReportsView } from './components/ReportsView';
+import { SettingsView } from './components/SettingsView';
+import { StartupAlertModal } from './components/StartupAlertModal';
+import { getBgApi } from './services/api';
+import type {
+  AppSettingsInfo,
+  AppSettingsPatch,
+  BankGuarantee,
+  DashboardSummary,
+  GuaranteeFilters,
+  GuaranteeHistory,
+  GuaranteeInput,
+  Language,
+} from './types/guarantee';
+import { adToBsString, formatBsReadable, getFiscalYearFromAd, getTodayNepalAd } from './utils/bsDate';
+import { t } from './utils/i18n';
+import type { OfficialLetterType } from './utils/letterTemplates';
+
+type NavTab = 'dashboard' | 'guarantees' | 'letters' | 'reports' | 'history' | 'settings';
+
+const DEFAULT_FILTERS: GuaranteeFilters = {
+  search: '',
+  fiscal_year: 'ALL',
+  bg_type: 'ALL',
+  status: 'ALL',
+  verification_status: 'ALL',
+  bank_name: 'ALL',
+  ward_or_branch: 'ALL',
+  expiry_from_ad: '',
+  expiry_to_ad: '',
+  expiry_window_days: null,
+  include_archived: false,
+};
+
+export const App: React.FC = () => {
+  const api = getBgApi();
+
+  const [lang, setLang] = useState<Language>('en');
+  const [nav, setNav] = useState<NavTab>('dashboard');
+  const [locked, setLocked] = useState<boolean>(false);
+  const [booting, setBooting] = useState<boolean>(true);
+
+  const [dashboard, setDashboard] = useState<DashboardSummary | null>(null);
+  const [guarantees, setGuarantees] = useState<BankGuarantee[]>([]);
+  const [allGuarantees, setAllGuarantees] = useState<BankGuarantee[]>([]);
+  const [filters, setFilters] = useState<GuaranteeFilters>(DEFAULT_FILTERS);
+  const [recentHistory, setRecentHistory] = useState<
+    Array<GuaranteeHistory & { contract_id: string; bg_number: string; contractor_name: string }>
+  >([]);
+  const [settings, setSettings] = useState<AppSettingsInfo | null>(null);
+
+  const [letterTarget, setLetterTarget] = useState<{
+    guaranteeId: number;
+    letterType: OfficialLetterType;
+  } | null>(null);
+
+  const [showStartupAlerts, setShowStartupAlerts] = useState(false);
+  const [startupAlertShownOnce, setStartupAlertShownOnce] = useState(false);
+  const [showFormModal, setShowFormModal] = useState(false);
+  const [editingGuarantee, setEditingGuarantee] = useState<BankGuarantee | null>(null);
+  const [selectedDetail, setSelectedDetail] = useState<{
+    guarantee: BankGuarantee;
+    history: GuaranteeHistory[];
+  } | null>(null);
+  const [activeAction, setActiveAction] = useState<LifecycleActionKind | null>(null);
+
+  const [toast, setToast] = useState<{ text: string; error?: boolean } | null>(null);
+
+  const notify = useCallback((text: string, error = false) => {
+    setToast({ text, error });
+    window.setTimeout(() => {
+      setToast((prev) => (prev?.text === text ? null : prev));
+    }, 4200);
+  }, []);
+
+  const refreshAll = useCallback(
+    async (activeFilters: GuaranteeFilters = filters) => {
+      const [dash, list, fullList, hist, sett] = await Promise.all([
+        api.getDashboard(),
+        api.listGuarantees(activeFilters),
+        api.listGuarantees({ include_archived: false }),
+        api.getRecentHistory(120),
+        api.getSettings(),
+      ]);
+      setDashboard(dash);
+      setGuarantees(list);
+      setAllGuarantees(fullList);
+      setRecentHistory(hist);
+      setSettings(sett);
+      return dash;
+    },
+    [api, filters]
+  );
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const pinStatus = await api.checkPinStatus();
+        if (!active) return;
+        if (pinStatus.pinEnabled) {
+          setLocked(true);
+        }
+        const dash = await refreshAll(DEFAULT_FILTERS);
+        if (!active) return;
+        const alertCount =
+          dash.expiredCount + dash.expiring30Count + dash.pendingVerificationCount;
+        if (alertCount > 0 && !startupAlertShownOnce) {
+          setShowStartupAlerts(true);
+          setStartupAlertShownOnce(true);
+        }
+      } catch (err) {
+        notify(`Initialization error: ${err instanceof Error ? err.message : String(err)}`, true);
+      } finally {
+        if (active) setBooting(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (booting) return;
+    api
+      .listGuarantees(filters)
+      .then(setGuarantees)
+      .catch((err) => notify(String(err), true));
+  }, [filters, booting, api, notify]);
+
+  const openDetail = useCallback(
+    async (id: number) => {
+      const detail = await api.getGuarantee(id);
+      if (detail) {
+        setSelectedDetail(detail);
+      }
+    },
+    [api]
+  );
+
+  const handleDraftLetter = (guaranteeId: number, letterType: OfficialLetterType) => {
+    setSelectedDetail(null);
+    setLetterTarget({ guaranteeId, letterType });
+    setNav('letters');
+  };
+
+  const handleSaveGuarantee = async (input: GuaranteeInput, editingId?: number) => {
+    if (editingId) {
+      await api.updateGuarantee(editingId, input);
+      notify(lang === 'ne' ? 'बैंक जमानत अद्यावधिक भयो।' : 'Bank Guarantee updated & logged.');
+      await refreshAll();
+      await openDetail(editingId);
+    } else {
+      const created = await api.createGuarantee(input);
+      notify(lang === 'ne' ? 'नयाँ बैंक जमानत दर्ता भयो।' : 'New Bank Guarantee registered.');
+      await refreshAll();
+      await openDetail(created.id);
+    }
+  };
+
+  const handleLifecycleConfirm = async (payload: Record<string, unknown>) => {
+    if (!activeAction || !selectedDetail) return;
+    const id = selectedDetail.guarantee.id;
+    switch (activeAction) {
+      case 'renew':
+        await api.renewGuarantee(payload as any);
+        notify('Guarantee renewed and logged to history.');
+        break;
+      case 'adjustApg':
+        await api.adjustApg(payload as any);
+        notify('APG partial adjustment recorded.');
+        break;
+      case 'verify':
+        await api.updateVerification(payload as any);
+        notify('Verification status updated.');
+        break;
+      case 'release':
+        await api.markReleased(payload as any);
+        notify('Guarantee marked as Released.');
+        break;
+      case 'claim':
+        await api.markClaimed(payload as any);
+        notify('Guarantee marked as Claimed / Forfeited.');
+        break;
+      case 'archive':
+        await api.archiveGuarantee(payload as any);
+        notify('Guarantee archived (audit history preserved).');
+        break;
+      case 'restore':
+        await api.restoreGuarantee(payload as any);
+        notify('Guarantee restored from archive.');
+        break;
+    }
+    await refreshAll();
+    await openDetail(id);
+  };
+
+  const handleBackup = async () => {
+    const res = await api.backupDatabase();
+    if (res.canceled) return;
+    if (res.ok && res.data) {
+      notify(`Backup saved: ${res.data.path}`);
+      await refreshAll();
+    } else {
+      notify(res.error || 'Backup failed.', true);
+    }
+  };
+
+  const handleRestore = async () => {
+    const res = await api.restoreDatabase();
+    if (res.canceled) return;
+    if (res.ok && res.data) {
+      notify('Database restored cleanly. Safety snapshot saved.');
+      await refreshAll();
+    } else {
+      notify(res.error || 'Restore failed.', true);
+    }
+  };
+
+  const handleExportExcel = async (customFilters?: GuaranteeFilters) => {
+    const res = await api.exportExcel(customFilters ?? filters);
+    if (res.canceled) return;
+    if (res.ok && res.data) {
+      notify(`Excel exported (${res.data.count} records): ${res.data.path}`);
+    } else {
+      notify(res.error || 'Excel export failed.', true);
+    }
+  };
+
+  const handleExportCsv = async (customFilters?: GuaranteeFilters) => {
+    const res = await api.exportCsv(customFilters ?? filters);
+    if (res.canceled) return;
+    if (res.ok && res.data) {
+      notify(`UTF-8 CSV exported (${res.data.count} records): ${res.data.path}`);
+    } else {
+      notify(res.error || 'CSV export failed.', true);
+    }
+  };
+
+  const handleExportPdf = async (title: string, landscape = true) => {
+    const res = await api.exportPdf(title, { landscape });
+    if (res.canceled) return;
+    if (res.ok && res.data) {
+      notify(`PDF saved: ${res.data.path}`);
+    } else {
+      notify(res.error || 'PDF export failed.', true);
+    }
+  };
+
+  const handleUpdateSettings = async (patch: AppSettingsPatch) => {
+    await api.updateSettings(patch);
+    notify(lang === 'ne' ? 'सेटिङ सुरक्षित भयो।' : 'Settings saved successfully.');
+    await refreshAll();
+  };
+
+  const handleLoadSamples = async () => {
+    const res = await api.loadSampleData();
+    notify(`Loaded ${res.inserted} sample records (Wards 1–16 + Branches).`);
+    await refreshAll();
+  };
+
+  const handleRemoveSamples = async () => {
+    const res = await api.removeSampleData();
+    notify(`Removed ${res.removed} sample records. Real municipal entries remain intact.`);
+    await refreshAll();
+  };
+
+  const handleNavigateFiltered = (partial: GuaranteeFilters) => {
+    setFilters({ ...DEFAULT_FILTERS, ...partial });
+    setNav('guarantees');
+  };
+
+  if (locked) {
+    return (
+      <LockScreen
+        lang={lang}
+        onUnlock={async (pin) => {
+          const res = await api.verifyPin(pin);
+          if (res.valid) {
+            setLocked(false);
+            return true;
+          }
+          return false;
+        }}
+      />
+    );
+  }
+
+  const todayAd = dashboard?.referenceDateAd ?? getTodayNepalAd();
+  const todayBs = adToBsString(todayAd);
+  const currentFy = getFiscalYearFromAd(todayAd);
+  const totalAlertCount = dashboard
+    ? dashboard.expiredCount + dashboard.expiring30Count + dashboard.pendingVerificationCount
+    : 0;
+
+  const navTitle: Record<NavTab, string> = {
+    dashboard: t(lang, 'navDashboard'),
+    guarantees: t(lang, 'navGuarantees'),
+    letters: t(lang, 'navLetters'),
+    reports: t(lang, 'navReports'),
+    history: t(lang, 'navHistory'),
+    settings: t(lang, 'navSettings'),
+  };
+
+  return (
+    <div className="app-shell">
+      {/* Left Institutional Sidebar */}
+      <aside className="sidebar">
+        <div className="sidebar-brand">
+          <MunicipalCrest logoDataUrl={settings?.municipalityLogoDataUrl} size={42} />
+          <div className="brand-text">
+            <h2>{lang === 'ne' ? 'वीरेन्द्रनगर नगरपालिका' : 'Birendranagar Mun.'}</h2>
+            <p>{lang === 'ne' ? 'सुर्खेत, कर्णाली प्रदेश' : 'Surkhet • Bank Guarantees'}</p>
+          </div>
+        </div>
+
+        <nav className="sidebar-nav" aria-label="Main Navigation">
+          <button
+            className={`nav-item ${nav === 'dashboard' ? 'active' : ''}`}
+            onClick={() => setNav('dashboard')}
+          >
+            <LayoutDashboard size={17} />
+            <span>{t(lang, 'navDashboard')}</span>
+          </button>
+
+          <button
+            className={`nav-item ${nav === 'guarantees' ? 'active' : ''}`}
+            onClick={() => setNav('guarantees')}
+          >
+            <FileSpreadsheet size={17} />
+            <span>{t(lang, 'navGuarantees')}</span>
+            {dashboard && (
+              <span className="nav-badge" style={{ background: 'rgba(255,255,255,0.18)' }}>
+                {dashboard.totalCount}
+              </span>
+            )}
+          </button>
+
+          <button
+            className={`nav-item ${nav === 'letters' ? 'active' : ''}`}
+            onClick={() => setNav('letters')}
+          >
+            <Mail size={17} />
+            <span>{t(lang, 'navLetters')}</span>
+          </button>
+
+          <button
+            className={`nav-item ${nav === 'reports' ? 'active' : ''}`}
+            onClick={() => setNav('reports')}
+          >
+            <Printer size={17} />
+            <span>{t(lang, 'navReports')}</span>
+          </button>
+
+          <button
+            className={`nav-item ${nav === 'history' ? 'active' : ''}`}
+            onClick={() => setNav('history')}
+          >
+            <History size={17} />
+            <span>{t(lang, 'navHistory')}</span>
+          </button>
+
+          <button
+            className={`nav-item ${nav === 'settings' ? 'active' : ''}`}
+            onClick={() => setNav('settings')}
+          >
+            <Settings size={17} />
+            <span>{t(lang, 'navSettings')}</span>
+          </button>
+        </nav>
+
+        <div className="sidebar-footer">
+          <div className="offline-pill">
+            <span className="offline-dot" />
+            <span>{t(lang, 'offlineBadge')}</span>
+          </div>
+
+          <button className="sidebar-action-btn" onClick={handleBackup}>
+            <HardDrive size={14} />
+            <span>{t(lang, 'quickBackup')}</span>
+          </button>
+
+          {settings?.pinEnabled && (
+            <button className="sidebar-action-btn" onClick={() => setLocked(true)}>
+              <Lock size={14} />
+              <span>{t(lang, 'lockApp')}</span>
+            </button>
+          )}
+        </div>
+      </aside>
+
+      {/* Main Content Area */}
+      <div className="main-column">
+        <header className="topbar">
+          <div className="topbar-left">
+            <h1 className="topbar-title">{navTitle[nav]}</h1>
+            <div className="topbar-meta tabular">
+              <span>{t(lang, 'municipality')}</span>
+              <span>•</span>
+              <span>
+                {formatBsReadable(todayBs, lang)} ({todayAd})
+              </span>
+              <span className="fy-chip">FY {currentFy}</span>
+            </div>
+          </div>
+
+          <div className="topbar-right">
+            {totalAlertCount > 0 && (
+              <button
+                className="btn btn-alert btn-sm"
+                onClick={() => setShowStartupAlerts(true)}
+                title={t(lang, 'alertsTitle')}
+              >
+                <Bell size={14} />
+                <span>{t(lang, 'viewAlerts')}</span>
+                <span className="tabular">({totalAlertCount})</span>
+              </button>
+            )}
+
+            <div className="lang-toggle" role="group" aria-label="Language Switcher">
+              <button
+                className={`lang-btn ${lang === 'en' ? 'active' : ''}`}
+                onClick={() => setLang('en')}
+              >
+                EN
+              </button>
+              <button
+                className={`lang-btn ${lang === 'ne' ? 'active' : ''}`}
+                onClick={() => setLang('ne')}
+              >
+                नेपाली
+              </button>
+            </div>
+
+            <button
+              className="btn btn-primary btn-sm"
+              onClick={() => {
+                setEditingGuarantee(null);
+                setShowFormModal(true);
+              }}
+            >
+              <Plus size={15} />
+              <span>{t(lang, 'addGuarantee')}</span>
+            </button>
+          </div>
+        </header>
+
+        <main className="content-scroll">
+          {booting || !dashboard || !settings ? (
+            <div style={{ padding: 48, textAlign: 'center', color: '#64748b' }}>
+              <ShieldCheck size={28} style={{ marginBottom: 8 }} />
+              <div>Loading Birendranagar Municipality Bank Guarantee Register...</div>
+            </div>
+          ) : (
+            <>
+              {nav === 'dashboard' && (
+                <DashboardView
+                  summary={dashboard}
+                  lang={lang}
+                  onNavigateFiltered={handleNavigateFiltered}
+                  onSelectGuarantee={openDetail}
+                  onOpenAlerts={() => setShowStartupAlerts(true)}
+                  onRemoveSamples={handleRemoveSamples}
+                />
+              )}
+
+              {nav === 'guarantees' && (
+                <GuaranteesView
+                  guarantees={guarantees}
+                  filters={filters}
+                  referenceDateAd={todayAd}
+                  lang={lang}
+                  onChangeFilters={setFilters}
+                  onResetFilters={() => setFilters(DEFAULT_FILTERS)}
+                  onSelectGuarantee={openDetail}
+                  onExportExcel={() => handleExportExcel()}
+                  onExportCsv={() => handleExportCsv()}
+                />
+              )}
+
+              {nav === 'letters' && (
+                <OfficialLettersView
+                  guarantees={allGuarantees}
+                  initialGuaranteeId={letterTarget?.guaranteeId}
+                  initialLetterType={letterTarget?.letterType}
+                  referenceDateAd={todayAd}
+                  settings={settings}
+                  lang={lang}
+                  onExportPdf={handleExportPdf}
+                  onNotify={(msg) => notify(msg)}
+                />
+              )}
+
+              {nav === 'reports' && (
+                <ReportsView
+                  allGuarantees={allGuarantees}
+                  summary={dashboard}
+                  settings={settings}
+                  lang={lang}
+                  onExportExcel={(rf) => handleExportExcel(rf)}
+                  onExportCsv={(rf) => handleExportCsv(rf)}
+                  onExportPdf={handleExportPdf}
+                />
+              )}
+
+              {nav === 'history' && (
+                <AuditLogView
+                  history={recentHistory}
+                  lang={lang}
+                  onSelectGuarantee={openDetail}
+                />
+              )}
+
+              {nav === 'settings' && (
+                <SettingsView
+                  settings={settings}
+                  lang={lang}
+                  onBackup={handleBackup}
+                  onRestore={handleRestore}
+                  onSetPin={async (newPin, curPin) => {
+                    const res = await api.setPin(newPin, curPin);
+                    await refreshAll();
+                    return res;
+                  }}
+                  onDisablePin={async (curPin) => {
+                    const res = await api.disablePin(curPin);
+                    await refreshAll();
+                    return res;
+                  }}
+                  onUpdateSettings={handleUpdateSettings}
+                  onLoadSamples={handleLoadSamples}
+                  onRemoveSamples={handleRemoveSamples}
+                />
+              )}
+            </>
+          )}
+        </main>
+      </div>
+
+      {/* Startup Alerts Modal */}
+      {showStartupAlerts && dashboard && (
+        <StartupAlertModal
+          summary={dashboard}
+          lang={lang}
+          onSelectGuarantee={openDetail}
+          onClose={() => setShowStartupAlerts(false)}
+        />
+      )}
+
+      {/* Register / Edit Guarantee Modal */}
+      {showFormModal && (
+        <GuaranteeFormModal
+          editing={editingGuarantee}
+          lang={lang}
+          defaultOfficerName={settings?.defaultOfficerName ?? 'Accounts Officer'}
+          onSave={handleSaveGuarantee}
+          onClose={() => {
+            setShowFormModal(false);
+            setEditingGuarantee(null);
+          }}
+        />
+      )}
+
+      {/* Guarantee Detail & Audit Timeline Drawer */}
+      {selectedDetail && (
+        <GuaranteeDetailDrawer
+          guarantee={selectedDetail.guarantee}
+          history={selectedDetail.history}
+          referenceDateAd={todayAd}
+          lang={lang}
+          onEdit={() => {
+            setEditingGuarantee(selectedDetail.guarantee);
+            setShowFormModal(true);
+          }}
+          onAction={(kind) => setActiveAction(kind)}
+          onDraftLetter={handleDraftLetter}
+          onClose={() => setSelectedDetail(null)}
+        />
+      )}
+
+      {/* Lifecycle Action Modal */}
+      {activeAction && selectedDetail && (
+        <LifecycleActionModal
+          action={activeAction}
+          guarantee={selectedDetail.guarantee}
+          defaultOfficerName={settings?.defaultOfficerName ?? 'Accounts Officer'}
+          lang={lang}
+          onConfirm={handleLifecycleConfirm}
+          onClose={() => setActiveAction(null)}
+        />
+      )}
+
+      {/* Toast Notification */}
+      {toast && (
+        <div className={`toast ${toast.error ? 'error' : ''}`} role="status">
+          {toast.text}
+        </div>
+      )}
+    </div>
+  );
+};
