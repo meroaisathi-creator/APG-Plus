@@ -6,12 +6,15 @@ directories:
   buildResources: assets
 files:
   - dist/**/*
-  - dist-electron/**/*
+  - dist-electron/electron/main.js
+  - dist-electron/electron/preload.js
   - database/schema.sql
   - package.json
 asarUnpack:
   - "**/*.node"
   - "**/better-sqlite3/**"
+  - "**/bindings/**"
+  - "**/file-uri-to-path/**"
 win:
   target:
     - target: nsis

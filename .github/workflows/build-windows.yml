@@ -36,8 +36,12 @@ jobs:
       - name: Run Unit & Integration Tests (BS-AD, SQLite, Letters, Exports)
         run: npm test
 
-      - name: Build Renderer & Electron Backend
+      - name: Build Renderer & Electron Backend (esbuild single-file bundle)
         run: npm run build
+
+      - name: Smoke-Test Bundled Electron Main Module Resolution
+        run: |
+          node -e "const M=require('module'),o=M._load;M._load=function(r){if(r==='electron')return{app:{whenReady:()=>({then:()=>{}}),on:()=>{},getPath:()=>'.'},BrowserWindow:class{},dialog:{},ipcMain:{handle:()=>{}}};return o.apply(this,arguments);};require('./dist-electron/electron/main.js');console.log('Main bundle OK');"
 
       - name: Rebuild Native SQLite Addon for Electron (Windows x64)
         run: npm run rebuild:electron
