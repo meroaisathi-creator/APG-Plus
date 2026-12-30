@@ -507,9 +507,13 @@ export const App: React.FC = () => {
               {sidebarCollapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
             </button>
             <div className="topbar-left">
-              <h1 className="topbar-title">{navTitle[nav]}</h1>
+              <h1 className="topbar-title">वीरेन्द्रनगर नगरपालिका, सुर्खेत</h1>
               <div className="topbar-meta tabular">
-                <span>{t(lang, 'municipality')}</span>
+                <span style={{ fontWeight: 700, color: '#1e3a5f' }}>
+                  {lang === 'ne'
+                    ? navTitle[nav]
+                    : `${t('ne', nav === 'dashboard' ? 'navDashboard' : nav === 'guarantees' ? 'navGuarantees' : nav === 'letters' ? 'navLetters' : nav === 'reports' ? 'navReports' : nav === 'history' ? 'navHistory' : 'navSettings')} (${navTitle[nav]})`}
+                </span>
                 <span>•</span>
                 <span>
                   {formatBsReadable(todayBs, lang)} ({todayAd})
