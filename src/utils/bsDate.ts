@@ -199,6 +199,39 @@ export function formatBsReadable(bsInput: string | BsDate, lang: 'en' | 'ne' = '
 }
 
 /**
+ * Formats a BS date in official Nepal municipal letterhead notation
+ * with Nepali digits separated by Purna Biram (`।`), e.g. `२०८३।०९।१५`.
+ */
+export function formatBsDanda(bsInput: string | BsDate): string {
+  let bs: BsDate;
+  if (typeof bsInput === 'string') {
+    try {
+      bs = parseBsDateString(bsInput);
+    } catch {
+      return toNepaliDigits(bsInput);
+    }
+  } else {
+    bs = bsInput;
+  }
+  return toNepaliDigits(`${bs.year}।${pad2(bs.month)}।${pad2(bs.day)}`);
+}
+
+/**
+ * Formats a Nepal Fiscal Year Patra Sankhya in municipal letterhead style,
+ * expanding 2-digit ending years (`2083/84` or `२०८३/८४`) to 3-digit `२०८३/०८४`.
+ */
+export function formatPatraSankhyaNe(patraSankhya: string): string {
+  const trimmed = patraSankhya.trim();
+  if (!trimmed) return '';
+  const ascii = fromNepaliDigits(trimmed);
+  const fyMatch = /^(\d{4})\/(\d{2})$/.exec(ascii);
+  if (fyMatch) {
+    return toNepaliDigits(`${fyMatch[1]}/0${fyMatch[2]}`);
+  }
+  return toNepaliDigits(trimmed);
+}
+
+/**
  * Converts a Gregorian AD date (`YYYY-MM-DD` or `Date`) to Bikram Sambat (`BsDate`).
  */
 export function adToBs(adInput: string | Date): BsDate {

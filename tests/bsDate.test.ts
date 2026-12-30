@@ -9,7 +9,9 @@ import {
   adToBsString,
   bsToAd,
   daysBetweenAd,
+  formatBsDanda,
   formatBsReadable,
+  formatPatraSankhyaNe,
   fromNepaliDigits,
   getCurrentFiscalYearNe,
   getDaysInBsMonth,
@@ -160,5 +162,13 @@ describe('Nepali BS <-> AD Date Converter', () => {
     expect(tryAdToBsString(AD_MAX_DATE)).toBe('2090-12-30');
     expect(tryAdToBsString('1900-01-01')).toBeNull();
     expect(tryBsToAd('2083-99-01')).toBeNull();
+  });
+
+  it('formats BS dates with Nepali Purna Biram and 3-digit Patra Sankhya for official letterheads', () => {
+    expect(formatBsDanda('2083-09-14')).toBe('२०८३।०९।१४');
+    expect(formatBsDanda(adToBs('2026-12-29'))).toBe('२०८३।०९।१४');
+    expect(formatPatraSankhyaNe('2083/84')).toBe('२०८३/०८४');
+    expect(formatPatraSankhyaNe('२०८३/८४')).toBe('२०८३/०८४');
+    expect(formatPatraSankhyaNe('२०८३/०८४')).toBe('२०८३/०८४');
   });
 });

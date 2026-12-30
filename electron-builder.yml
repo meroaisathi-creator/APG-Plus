@@ -9,6 +9,7 @@ files:
   - dist-electron/electron/main.js
   - dist-electron/electron/preload.js
   - database/schema.sql
+  - assets/icon.png
   - package.json
 asarUnpack:
   - "**/*.node"
@@ -23,7 +24,7 @@ win:
     - target: portable
       arch:
         - x64
-  icon: assets/icon.png
+  icon: assets/icon.ico
 nsis:
   artifactName: "Bank-Guarantee-Management-System-${version}-Setup-${arch}.${ext}"
   oneClick: false

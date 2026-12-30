@@ -11,7 +11,7 @@ import {
   type GuaranteeFilters,
   type Language,
 } from '../types/guarantee';
-import { adToBsString, formatBsReadable, getFiscalYearOptions, toNepaliDigits } from '../utils/bsDate';
+import { adToBsString, getFiscalYearOptions, toNepaliDigits } from '../utils/bsDate';
 import { formatNpr, formatNumber } from '../utils/format';
 import {
   t,
@@ -19,7 +19,7 @@ import {
   translateStatus,
   translateWardOrBranch,
 } from '../utils/i18n';
-import { MunicipalCrest } from './MunicipalCrest';
+import { OfficialLetterhead } from './OfficialLetterhead';
 
 interface Props {
   allGuarantees: BankGuarantee[];
@@ -407,55 +407,35 @@ export const ReportsView: React.FC<Props> = ({
 
       {/* Official Print-Ready Letterhead Report */}
       <div className="report-sheet">
-        <div className="report-letterhead-with-crest">
-          <MunicipalCrest logoDataUrl={settings.municipalityLogoDataUrl} size={68} />
-          <div style={{ textAlign: 'center', flex: 1 }}>
-            <h2 style={{ margin: 0, color: '#991b1b', fontSize: 18 }}>
-              {settings.municipalityNameNe} | {settings.municipalityNameEn}
-            </h2>
-            <h3 style={{ margin: '2px 0', color: '#122844', fontSize: 14 }}>
-              {settings.officeAddressNe}
-            </h3>
-            <p style={{ margin: '1px 0', fontSize: 11.5, color: '#475569' }}>
-              {settings.officeAddressEn} — Accounts &amp; Procurement Section
-            </p>
-            <div style={{ marginTop: 8, fontWeight: 700, fontSize: 14.5, color: '#0f172a' }}>
-              {lang === 'ne' ? titles[mode].ne : titles[mode].en}
-            </div>
-          </div>
-          <div style={{ width: 68 }} />
-        </div>
+        <OfficialLetterhead
+          settings={settings}
+          patraSankhya={settings.patraSankhyaPrefix}
+          chalaniNo={reportChalani}
+          dateAd={summary.referenceDateAd}
+          compact
+        />
 
-        {/* Patra / Chalani / Date Metadata Strip */}
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            flexWrap: 'wrap',
-            gap: 8,
-            fontSize: 11.5,
-            color: '#334155',
-            marginBottom: 12,
-            paddingBottom: 8,
-            borderBottom: '1px solid #cbd5e1',
-          }}
-        >
-          <div>
-            <strong>पत्र संख्या:</strong> {settings.patraSankhyaPrefix || '२०८३/८४'}
-            {reportChalani && (
-              <span style={{ marginLeft: 14 }}>
-                <strong>चलानी नं.:</strong> {reportChalani}
-              </span>
-            )}
-            {activeFilterTags.length > 0 && (
-              <span style={{ marginLeft: 14, color: '#1e3a5f', fontWeight: 600 }}>
-                Filter: {activeFilterTags.join(' • ')}
-              </span>
-            )}
+        {/* Report Title & Filter Metadata */}
+        <div className="report-title-strip">
+          <div className="report-main-title">
+            {lang === 'ne' ? titles[mode].ne : titles[mode].en}
           </div>
-          <div className="tabular">
-            <strong>मिति / Date:</strong> {formatBsReadable(todayBs, 'ne')} ({todayBs} BS /{' '}
-            {summary.referenceDateAd} AD) • <strong>कुल:</strong> {formatNumber(baseRows.length, lang)}
+          <div className="report-sub-meta">
+            <div>
+              {activeFilterTags.length > 0 ? (
+                <span style={{ color: '#1e3a5f', fontWeight: 600 }}>
+                  Filter: {activeFilterTags.join(' • ')}
+                </span>
+              ) : (
+                <span>
+                  {lang === 'ne' ? 'सबै अभिलेख समावेश' : 'All matching records included'}
+                </span>
+              )}
+            </div>
+            <div className="tabular">
+              <strong>कुल / Total:</strong> {formatNumber(baseRows.length, lang)} •{' '}
+              {todayBs} BS ({summary.referenceDateAd} AD)
+            </div>
           </div>
         </div>
 

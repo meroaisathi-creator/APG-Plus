@@ -8,7 +8,7 @@ import {
   LETTER_TYPE_LABELS,
   type OfficialLetterType,
 } from '../utils/letterTemplates';
-import { MunicipalCrest } from './MunicipalCrest';
+import { OfficialLetterhead } from './OfficialLetterhead';
 
 interface Props {
   guarantees: BankGuarantee[];
@@ -307,39 +307,13 @@ export const OfficialLettersView: React.FC<Props> = ({
 
       {/* Right A4 Official Nepal Municipal Letter Preview */}
       <div className="official-letter-sheet portrait-print-target">
-        {/* Official Letterhead with Emblem */}
-        <div className="letterhead-grid">
-          <div style={{ display: 'flex', alignItems: 'center' }}>
-            <MunicipalCrest logoDataUrl={settings.municipalityLogoDataUrl} size={74} />
-          </div>
-          <div className="letterhead-center">
-            <div className="lh-gov">{settings.municipalityNameNe}</div>
-            <div className="lh-office">नगर कार्यपालिकाको कार्यालय</div>
-            <div className="lh-loc">सुर्खेत, कर्णाली प्रदेश, नेपाल</div>
-            <div className="lh-en">
-              {settings.municipalityNameEn} • {settings.officeAddressEn}
-            </div>
-          </div>
-          <div style={{ width: 74 }} />
-        </div>
-
-        {/* Patra Sankhya / Chalani No. / Miti Bar */}
-        <div className="letter-meta-row">
-          <div>
-            <div>
-              <strong>पत्र संख्या:</strong> {patraSankhya || '२०८३/८४'}
-            </div>
-            <div>
-              <strong>चलानी नं.:</strong> {chalaniNo || '....................'}
-            </div>
-          </div>
-          <div style={{ textAlign: 'right' }}>
-            <div>
-              <strong>मिति:</strong> {rendered.letterDateBsDisplay}
-            </div>
-            <div style={{ fontSize: 11.5, color: '#475569' }}>({rendered.letterDateAd} AD)</div>
-          </div>
-        </div>
+        {/* Official Birendranagar Municipality Letterhead */}
+        <OfficialLetterhead
+          settings={settings}
+          patraSankhya={patraSankhya}
+          chalaniNo={chalaniNo}
+          dateAd={rendered.letterDateAd}
+        />
 
         {/* Recipient Block */}
         <div className="letter-recipient">

@@ -32,6 +32,9 @@ function timestampForFilename(): string {
 function createWindow(): void {
   Menu.setApplicationMenu(null);
 
+  const windowIconPath = path.join(__dirname, '..', '..', 'assets', 'icon.png');
+  const icon = fs.existsSync(windowIconPath) ? windowIconPath : undefined;
+
   mainWindow = new BrowserWindow({
     width: 1380,
     height: 880,
@@ -39,6 +42,7 @@ function createWindow(): void {
     minHeight: 700,
     title: 'Bank Guarantee Management System — Birendranagar Municipality',
     backgroundColor: '#f4f6f9',
+    icon,
     autoHideMenuBar: true,
     show: false,
     webPreferences: {

@@ -23,6 +23,7 @@ import {
 } from '../utils/bsDate';
 import { formatBytes } from '../utils/format';
 import { t } from '../utils/i18n';
+import emblemNepal from '../assets/emblem-nepal.png';
 import { MunicipalCrest } from './MunicipalCrest';
 
 interface Props {
@@ -124,10 +125,10 @@ export const SettingsView: React.FC<Props> = ({
         <div className="card-body">
           <form onSubmit={handleSaveLetterhead}>
             <div style={{ display: 'flex', gap: 20, flexWrap: 'wrap', alignItems: 'flex-start' }}>
-              {/* Emblem Preview */}
+              {/* Dual Official Letterhead Seals Preview */}
               <div
                 style={{
-                  width: 170,
+                  width: 210,
                   padding: 14,
                   borderRadius: 10,
                   background: '#f8fafc',
@@ -139,14 +140,21 @@ export const SettingsView: React.FC<Props> = ({
                   textAlign: 'center',
                 }}
               >
-                <MunicipalCrest logoDataUrl={settings.municipalityLogoDataUrl} size={78} />
-                <div style={{ fontSize: 12, fontWeight: 700, color: '#0f172a' }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 14 }}>
+                  <img
+                    src={emblemNepal}
+                    alt="नेपालको निशान छाप"
+                    style={{ width: 68, height: 60, objectFit: 'contain', display: 'block' }}
+                  />
+                  <MunicipalCrest logoDataUrl={settings.municipalityLogoDataUrl} size={62} flat />
+                </div>
+                <div style={{ fontSize: 12, fontWeight: 700, color: '#dc2626' }}>
                   {settings.municipalityNameNe}
                 </div>
                 <div style={{ fontSize: 11, color: '#64748b' }}>
                   {lang === 'ne'
-                    ? 'प्रिन्ट रिपोर्ट र आधिकारिक चिठीमा प्रयोग हुने छाप/लोगो'
-                    : 'Used on Official Letters & Print Reports'}
+                    ? 'प्रिन्ट रिपोर्ट र आधिकारिक लेटरप्याडमा प्रयोग हुने निशान छाप र पालिका लोगो'
+                    : 'Dual official emblems used on Letterhead & Print Reports'}
                 </div>
                 {settings.municipalityLogoDataUrl && (
                   <button
