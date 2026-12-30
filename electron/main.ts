@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseService } from './db';
@@ -30,6 +30,8 @@ function timestampForFilename(): string {
 }
 
 function createWindow(): void {
+  Menu.setApplicationMenu(null);
+
   mainWindow = new BrowserWindow({
     width: 1380,
     height: 880,
@@ -37,6 +39,7 @@ function createWindow(): void {
     minHeight: 700,
     title: 'Birendranagar Municipality — Bank Guarantee Tracker',
     backgroundColor: '#f4f6f9',
+    autoHideMenuBar: true,
     show: false,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -45,6 +48,9 @@ function createWindow(): void {
       sandbox: false,
     },
   });
+
+  mainWindow.removeMenu();
+  mainWindow.setMenuBarVisibility(false);
 
   mainWindow.once('ready-to-show', () => {
     mainWindow?.show();
