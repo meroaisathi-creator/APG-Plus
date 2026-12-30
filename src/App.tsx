@@ -365,18 +365,35 @@ export const App: React.FC = () => {
       {/* Left Institutional Sidebar (Expandable / Minimizable) */}
       <aside className={`sidebar ${sidebarCollapsed ? 'collapsed' : ''}`}>
         <div className="sidebar-brand">
-          <MunicipalCrest
-            logoDataUrl={settings?.municipalityLogoDataUrl}
-            size={sidebarCollapsed ? 36 : 42}
-          />
-          {!sidebarCollapsed && (
+          {!sidebarCollapsed ? (
             <div className="brand-text">
-              <h2 style={{ fontSize: 12.5, lineHeight: 1.25 }}>
-                {lang === 'ne'
-                  ? 'बैंक जमानत व्यवस्थापन प्रणाली'
-                  : 'Bank Guarantee Management System'}
+              <h2 style={{ fontSize: 15, lineHeight: 1.3, letterSpacing: '-0.01em' }}>
+                {lang === 'ne' ? (
+                  <>
+                    बैंक जमानत
+                    <br />
+                    व्यवस्थापन प्रणाली
+                  </>
+                ) : (
+                  <>
+                    Bank Guarantee
+                    <br />
+                    Management System
+                  </>
+                )}
               </h2>
-              <p>{lang === 'ne' ? 'वीरेन्द्रनगर नगरपालिका, सुर्खेत' : 'Birendranagar Municipality'}</p>
+            </div>
+          ) : (
+            <div
+              style={{
+                fontWeight: 800,
+                fontSize: 13,
+                letterSpacing: '0.06em',
+                color: '#f8fafc',
+              }}
+              title="Bank Guarantee Management System"
+            >
+              BGMS
             </div>
           )}
           <button
