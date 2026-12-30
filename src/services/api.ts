@@ -99,7 +99,7 @@ const httpFallbackApi: BgTrackerApi = {
       method: 'PUT',
       body: JSON.stringify(patch),
     }),
-  checkPinStatus: () => httpJson<{ pinEnabled: boolean }>('/api/pin/status'),
+  checkPinStatus: () => httpJson<{ pinEnabled: boolean; usingDefaultPin: boolean }>('/api/pin/status'),
   verifyPin: (pin: string) =>
     httpJson<{ valid: boolean }>('/api/pin/verify', {
       method: 'POST',
@@ -114,6 +114,11 @@ const httpFallbackApi: BgTrackerApi = {
     httpJson<OperationResult>('/api/pin/disable', {
       method: 'POST',
       body: JSON.stringify({ currentPin }),
+    }),
+  recoverPin: (recoveryCode: string, newPin?: string) =>
+    httpJson<OperationResult<{ pinReset: boolean }>>('/api/pin/recover', {
+      method: 'POST',
+      body: JSON.stringify({ recoveryCode, newPin }),
     }),
   loadSampleData: () => httpJson<{ inserted: number }>('/api/seed/load', { method: 'POST' }),
   removeSampleData: () => httpJson<{ removed: number }>('/api/seed/remove', { method: 'POST' }),

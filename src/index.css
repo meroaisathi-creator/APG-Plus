@@ -1050,10 +1050,10 @@ table.data-table tbody tr.archived-row {
   margin-bottom: 4px;
 }
 
-/* ==================== LOCK SCREEN ==================== */
+/* ==================== LOCK / LOGIN SCREEN ==================== */
 .lock-screen {
   min-height: 100vh;
-  background: linear-gradient(135deg, var(--navy-950) 0%, var(--navy-800) 100%);
+  background: radial-gradient(circle at top right, #1e3a5f 0%, #0b1c30 62%, #071322 100%);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1062,12 +1062,130 @@ table.data-table tbody tr.archived-row {
 
 .lock-card {
   width: 100%;
-  max-width: 420px;
+  max-width: 440px;
   background: #ffffff;
   border-radius: var(--radius-lg);
-  padding: 28px;
-  box-shadow: var(--shadow-lg);
+  padding: 24px 28px 22px;
+  box-shadow: 0 24px 48px rgba(0, 0, 0, 0.36);
   text-align: center;
+  position: relative;
+  overflow: hidden;
+}
+
+.login-top-accent {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 4px;
+  background: linear-gradient(90deg, #b91c1c 0%, #dc2626 45%, #1e3a5f 100%);
+}
+
+.login-lang-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+
+.login-offline-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #166534;
+  background: #dcfce7;
+  padding: 3px 9px;
+  border-radius: 999px;
+}
+
+.login-input-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.login-input-icon {
+  position: absolute;
+  left: 11px;
+  color: var(--ink-400);
+  pointer-events: none;
+}
+
+.login-input-with-icon {
+  width: 100%;
+  padding-left: 34px;
+}
+
+.login-input-with-toggle {
+  padding-right: 36px;
+}
+
+.login-eye-btn {
+  position: absolute;
+  right: 8px;
+  border: none;
+  background: transparent;
+  color: var(--ink-500);
+  cursor: pointer;
+  padding: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+}
+
+.login-eye-btn:hover {
+  color: var(--ink-900);
+  background: var(--bg-subtle);
+}
+
+.login-default-hint {
+  font-size: 11.5px;
+  color: #1e3a5f;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  border-radius: var(--radius-sm);
+  padding: 7px 10px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.login-recovery-banner {
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  border-radius: var(--radius-sm);
+  padding: 9px 12px;
+}
+
+.login-link-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: none;
+  background: transparent;
+  color: #1e3a5f;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  padding: 4px 8px;
+  border-radius: 6px;
+}
+
+.login-link-btn:hover {
+  background: #f1f5f9;
+  color: #b91c1c;
+}
+
+.login-footer-note {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-color);
+  font-size: 11px;
+  color: var(--ink-400);
+  font-weight: 500;
 }
 
 /* ==================== TOAST ==================== */

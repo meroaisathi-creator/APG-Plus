@@ -29,6 +29,8 @@ const api: BgTrackerApi = {
   verifyPin: (pin: string) => ipcRenderer.invoke('bg:pin:verify', pin),
   setPin: (newPin: string, currentPin?: string) => ipcRenderer.invoke('bg:pin:set', newPin, currentPin),
   disablePin: (currentPin: string) => ipcRenderer.invoke('bg:pin:disable', currentPin),
+  recoverPin: (recoveryCode: string, newPin?: string) =>
+    ipcRenderer.invoke('bg:pin:recover', recoveryCode, newPin),
   loadSampleData: () => ipcRenderer.invoke('bg:seed:load'),
   removeSampleData: () => ipcRenderer.invoke('bg:seed:remove'),
   backupDatabase: () => ipcRenderer.invoke('bg:backup'),

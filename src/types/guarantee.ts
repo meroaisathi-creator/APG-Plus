@@ -260,6 +260,7 @@ export interface DashboardSummary {
 
 export interface AppSettingsInfo {
   pinEnabled: boolean;
+  usingDefaultPin: boolean;
   municipalityNameEn: string;
   municipalityNameNe: string;
   officeAddressEn: string;
@@ -315,10 +316,11 @@ export interface BgTrackerApi {
   getDashboard(): Promise<DashboardSummary>;
   getSettings(): Promise<AppSettingsInfo>;
   updateSettings(patch: AppSettingsPatch): Promise<AppSettingsInfo>;
-  checkPinStatus(): Promise<{ pinEnabled: boolean }>;
+  checkPinStatus(): Promise<{ pinEnabled: boolean; usingDefaultPin: boolean }>;
   verifyPin(pin: string): Promise<{ valid: boolean }>;
   setPin(newPin: string, currentPin?: string): Promise<OperationResult>;
   disablePin(currentPin: string): Promise<OperationResult>;
+  recoverPin(recoveryCode: string, newPin?: string): Promise<OperationResult<{ pinReset: boolean }>>;
   loadSampleData(): Promise<{ inserted: number }>;
   removeSampleData(): Promise<{ removed: number }>;
   backupDatabase(): Promise<OperationResult<{ path: string; timestamp: string }>>;

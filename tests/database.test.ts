@@ -220,15 +220,39 @@ describe('SQLite DatabaseService (birendranagar_bg.db)', () => {
     expect(svc.listGuarantees()[0].contract_id).toBe('REAL/001');
   });
 
-  it('supports salted local PIN lock and one-click backup & verified restore', async () => {
-    expect(svc.isPinEnabled()).toBe(false);
-    expect(svc.setPin('123').ok).toBe(false); // too short
-    expect(svc.setPin('2083').ok).toBe(true);
+  it('supports default login PIN, salted PIN updates, Forgot PIN recovery (English & Nepali digits), and backup & restore', async () => {
+    // Upfront Login Screen is enabled out-of-the-box with default PIN 1234
     expect(svc.isPinEnabled()).toBe(true);
+    expect(svc.isUsingDefaultPin()).toBe(true);
+    expect(svc.verifyPin('1234')).toBe(true);
+    expect(svc.verifyPin('१२३४')).toBe(true);
     expect(svc.verifyPin('9999')).toBe(false);
+
+    // Changing PIN requires current PIN and clears default-PIN notice
+    expect(svc.setPin('123', '1234').ok).toBe(false); // too short
+    expect(svc.setPin('2083', '0000').ok).toBe(false); // wrong current PIN
+    expect(svc.setPin('2083', '1234').ok).toBe(true);
+    expect(svc.isUsingDefaultPin()).toBe(false);
+    expect(svc.verifyPin('1234')).toBe(false);
     expect(svc.verifyPin('2083')).toBe(true);
+    expect(svc.verifyPin('२०८३')).toBe(true);
+
+    // Forgot PIN master recovery works with both English and Nepali digits
+    expect(svc.recoverPin('1111111111').ok).toBe(false);
+    const directUnlock = svc.recoverPin('९७१५४६५२६५');
+    expect(directUnlock.ok).toBe(true);
+    expect(directUnlock.data?.pinReset).toBe(false);
+    expect(svc.verifyPin('2083')).toBe(true);
+
+    const resetViaMaster = svc.recoverPin('9715465265', '5678');
+    expect(resetViaMaster.ok).toBe(true);
+    expect(resetViaMaster.data?.pinReset).toBe(true);
+    expect(svc.verifyPin('2083')).toBe(false);
+    expect(svc.verifyPin('5678')).toBe(true);
+
+    // Admin can still disable PIN lock if desired
     expect(svc.disablePin('0000').ok).toBe(false);
-    expect(svc.disablePin('2083').ok).toBe(true);
+    expect(svc.disablePin('5678').ok).toBe(true);
     expect(svc.isPinEnabled()).toBe(false);
 
     // Backup & Restore round-trip

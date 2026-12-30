@@ -72,7 +72,8 @@ export const App: React.FC = () => {
       return false;
     }
   });
-  const [locked, setLocked] = useState<boolean>(false);
+  const [locked, setLocked] = useState<boolean>(true);
+  const [usingDefaultPin, setUsingDefaultPin] = useState<boolean>(false);
   const [booting, setBooting] = useState<boolean>(true);
 
   const toggleSidebar = useCallback(() => {
@@ -145,6 +146,7 @@ export const App: React.FC = () => {
       setAllGuarantees(fullList);
       setRecentHistory(hist);
       setSettings(sett);
+      setUsingDefaultPin(sett.usingDefaultPin);
       return dash;
     },
     [api, filters]
@@ -156,14 +158,13 @@ export const App: React.FC = () => {
       try {
         const pinStatus = await api.checkPinStatus();
         if (!active) return;
-        if (pinStatus.pinEnabled) {
-          setLocked(true);
-        }
+        setLocked(pinStatus.pinEnabled);
+        setUsingDefaultPin(pinStatus.usingDefaultPin);
         const dash = await refreshAll(DEFAULT_FILTERS);
         if (!active) return;
         const alertCount =
           dash.expiredCount + dash.expiring30Count + dash.pendingVerificationCount;
-        if (alertCount > 0 && !startupAlertShownOnce) {
+        if (!pinStatus.pinEnabled && alertCount > 0 && !startupAlertShownOnce) {
           setShowStartupAlerts(true);
           setStartupAlertShownOnce(true);
         }
@@ -328,17 +329,61 @@ export const App: React.FC = () => {
     setNav('guarantees');
   };
 
+  const completeUnlock = async (officerName?: string) => {
+    if (officerName && officerName !== settings?.defaultOfficerName) {
+      await api.updateSettings({ defaultOfficerName: officerName });
+    }
+    const dash = await refreshAll();
+    setLocked(false);
+    const alertCount =
+      dash.expiredCount + dash.expiring30Count + dash.pendingVerificationCount;
+    if (alertCount > 0 && !startupAlertShownOnce) {
+      setShowStartupAlerts(true);
+      setStartupAlertShownOnce(true);
+    }
+  };
+
+  if (booting) {
+    return (
+      <div className="lock-screen">
+        <div style={{ color: '#e2e8f0', fontSize: 14, fontWeight: 600 }}>
+          Loading Bank Guarantee Management System...
+        </div>
+      </div>
+    );
+  }
+
   if (locked) {
     return (
       <LockScreen
         lang={lang}
-        onUnlock={async (pin) => {
+        onChangeLang={setLang}
+        logoDataUrl={settings?.municipalityLogoDataUrl}
+        defaultOfficerName={settings?.defaultOfficerName}
+        usingDefaultPin={usingDefaultPin}
+        onUnlock={async (pin, officerName) => {
           const res = await api.verifyPin(pin);
           if (res.valid) {
-            setLocked(false);
+            await completeUnlock(officerName);
             return true;
           }
           return false;
+        }}
+        onRecover={async (recoveryCode, newPin, officerName) => {
+          const res = await api.recoverPin(recoveryCode, newPin);
+          if (res.ok) {
+            await completeUnlock(officerName);
+            notify(
+              res.data?.pinReset
+                ? lang === 'ne'
+                  ? 'मास्टर कोडबाट नयाँ PIN सेभ भई प्रणाली अनलक भयो।'
+                  : 'New PIN saved and system unlocked via Master Recovery Code.'
+                : lang === 'ne'
+                ? 'मास्टर कोडबाट प्रणाली अनलक भयो।'
+                : 'System unlocked via Master Recovery Code.'
+            );
+          }
+          return res;
         }}
       />
     );

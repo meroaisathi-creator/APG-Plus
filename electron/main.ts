@@ -105,13 +105,19 @@ function registerIpcHandlers(): void {
     dbService.updateSettings(patch)
   );
 
-  // PIN Lock
-  ipcMain.handle('bg:pin:status', () => ({ pinEnabled: dbService.isPinEnabled() }));
+  // PIN Lock & Forgot PIN Recovery
+  ipcMain.handle('bg:pin:status', () => ({
+    pinEnabled: dbService.isPinEnabled(),
+    usingDefaultPin: dbService.isUsingDefaultPin(),
+  }));
   ipcMain.handle('bg:pin:verify', (_e, pin: string) => ({ valid: dbService.verifyPin(pin) }));
   ipcMain.handle('bg:pin:set', (_e, newPin: string, currentPin?: string) =>
     dbService.setPin(newPin, currentPin)
   );
   ipcMain.handle('bg:pin:disable', (_e, currentPin: string) => dbService.disablePin(currentPin));
+  ipcMain.handle('bg:pin:recover', (_e, recoveryCode: string, newPin?: string) =>
+    dbService.recoverPin(recoveryCode, newPin)
+  );
 
   // Sample seed toggle
   ipcMain.handle('bg:seed:load', () => dbService.loadSampleData());

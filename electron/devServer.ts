@@ -167,7 +167,10 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, db.updateSettings(await readBody(req)));
     }
     if (p === '/api/pin/status' && req.method === 'GET') {
-      return sendJson(res, 200, { pinEnabled: db.isPinEnabled() });
+      return sendJson(res, 200, {
+        pinEnabled: db.isPinEnabled(),
+        usingDefaultPin: db.isUsingDefaultPin(),
+      });
     }
     if (p === '/api/pin/verify' && req.method === 'POST') {
       const { pin } = await readBody(req);
@@ -180,6 +183,10 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/pin/disable' && req.method === 'POST') {
       const { currentPin } = await readBody(req);
       return sendJson(res, 200, db.disablePin(currentPin));
+    }
+    if (p === '/api/pin/recover' && req.method === 'POST') {
+      const { recoveryCode, newPin } = await readBody(req);
+      return sendJson(res, 200, db.recoverPin(recoveryCode, newPin));
     }
     if (p === '/api/seed/load' && req.method === 'POST') {
       return sendJson(res, 200, db.loadSampleData());

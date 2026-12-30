@@ -5,6 +5,7 @@ import path from 'node:path';
 import {
   addDaysAd,
   daysBetweenAd,
+  fromNepaliDigits,
   getCurrentFiscalYearNe,
   getTodayNepalAd,
   isValidAdDate,
@@ -117,12 +118,23 @@ const DEFAULT_SETTINGS: Record<string, string> = {
   office_email: 'info@birendranagarmun.gov.np',
   office_website: 'www.birendranagarmun.gov.np',
   municipality_logo_data_url: '',
-  pin_enabled: '0',
+  pin_enabled: '1',
   pin_hash: '',
   pin_salt: '',
+  pin_initialized: '0',
+  pin_using_default: '1',
   last_backup_at: '',
   initial_seed_done: '0',
 };
+
+const DEFAULT_LOGIN_PIN = '1234';
+const MASTER_RECOVERY_SALT = 'bnm-bgms-master-recovery-v1-salt-2083';
+const MASTER_RECOVERY_HASH =
+  '6de2a9959e947522f7c866dfc1a7a2d21ec847c615f40ddb8382e4e4e99005f28e8bf843f72295b70016028b34f39bf4b513e151ccd031ca0998d47b31109c05';
+
+function normalizePinInput(raw: string): string {
+  return fromNepaliDigits(String(raw ?? '').trim());
+}
 
 function nowIso(): string {
   return new Date().toISOString();
@@ -206,6 +218,18 @@ export class DatabaseService {
       }
     });
     tx();
+
+    // Ensure upfront Login Screen is active out-of-the-box with default PIN `1234`
+    // unless the administrator has already configured or explicitly disabled PIN lock.
+    if (this.getSetting('pin_initialized') !== '1' && !this.getSetting('pin_hash')) {
+      const salt = crypto.randomBytes(16).toString('hex');
+      const hashed = hashPin(DEFAULT_LOGIN_PIN, salt);
+      this.setSetting('pin_salt', salt);
+      this.setSetting('pin_hash', hashed);
+      this.setSetting('pin_enabled', '1');
+      this.setSetting('pin_using_default', '1');
+      this.setSetting('pin_initialized', '1');
+    }
   }
 
   public getReferenceDateAd(): string {
@@ -1138,7 +1162,8 @@ export class DatabaseService {
         : rawPatra;
 
     return {
-      pinEnabled: this.getSetting('pin_enabled') === '1',
+      pinEnabled: this.isPinEnabled(),
+      usingDefaultPin: this.isUsingDefaultPin(),
       municipalityNameEn: this.getSetting('municipality_name_en'),
       municipalityNameNe: this.getSetting('municipality_name_ne'),
       officeAddressEn: this.getSetting('office_address_en'),
@@ -1187,17 +1212,22 @@ export class DatabaseService {
     return this.getSettingsInfo();
   }
 
-  // --- PIN Lock Security ---
+  // --- PIN Lock Security & Forgot PIN Master Recovery ---
   public isPinEnabled(): boolean {
     return this.getSetting('pin_enabled') === '1' && Boolean(this.getSetting('pin_hash'));
   }
 
+  public isUsingDefaultPin(): boolean {
+    return this.isPinEnabled() && this.getSetting('pin_using_default') === '1';
+  }
+
   public verifyPin(pin: string): boolean {
     if (!this.isPinEnabled()) return true;
+    const normalized = normalizePinInput(pin);
     const salt = this.getSetting('pin_salt');
     const storedHash = this.getSetting('pin_hash');
     if (!salt || !storedHash) return false;
-    const computed = hashPin(pin, salt);
+    const computed = hashPin(normalized, salt);
     try {
       return crypto.timingSafeEqual(Buffer.from(computed, 'hex'), Buffer.from(storedHash, 'hex'));
     } catch {
@@ -1206,17 +1236,20 @@ export class DatabaseService {
   }
 
   public setPin(newPin: string, currentPin?: string): { ok: boolean; error?: string } {
-    if (!newPin || newPin.length < 4 || newPin.length > 32) {
+    const normalizedNew = normalizePinInput(newPin);
+    if (!normalizedNew || normalizedNew.length < 4 || normalizedNew.length > 32) {
       return { ok: false, error: 'PIN/Password must be between 4 and 32 characters.' };
     }
     if (this.isPinEnabled() && !this.verifyPin(currentPin ?? '')) {
       return { ok: false, error: 'Current PIN is incorrect.' };
     }
     const salt = crypto.randomBytes(16).toString('hex');
-    const hashed = hashPin(newPin, salt);
+    const hashed = hashPin(normalizedNew, salt);
     this.setSetting('pin_salt', salt);
     this.setSetting('pin_hash', hashed);
     this.setSetting('pin_enabled', '1');
+    this.setSetting('pin_using_default', '0');
+    this.setSetting('pin_initialized', '1');
     return { ok: true };
   }
 
@@ -1228,7 +1261,53 @@ export class DatabaseService {
     this.setSetting('pin_enabled', '0');
     this.setSetting('pin_hash', '');
     this.setSetting('pin_salt', '');
+    this.setSetting('pin_using_default', '0');
+    this.setSetting('pin_initialized', '1');
     return { ok: true };
+  }
+
+  public recoverPin(
+    recoveryCode: string,
+    newPin?: string
+  ): { ok: boolean; error?: string; data?: { pinReset: boolean } } {
+    const normalizedCode = normalizePinInput(recoveryCode);
+    if (!normalizedCode) {
+      return { ok: false, error: 'Please enter the recovery code.' };
+    }
+    const computed = hashPin(normalizedCode, MASTER_RECOVERY_SALT);
+    let validCode = false;
+    try {
+      validCode = crypto.timingSafeEqual(
+        Buffer.from(computed, 'hex'),
+        Buffer.from(MASTER_RECOVERY_HASH, 'hex')
+      );
+    } catch {
+      validCode = false;
+    }
+
+    if (!validCode) {
+      return {
+        ok: false,
+        error: 'गलत रिकभरी कोड। कृपया सही मास्टर कोड प्रविष्ट गर्नुहोस्। (Invalid recovery code.)',
+      };
+    }
+
+    const trimmedNew = normalizePinInput(newPin ?? '');
+    if (trimmedNew) {
+      if (trimmedNew.length < 4 || trimmedNew.length > 32) {
+        return { ok: false, error: 'New PIN must be between 4 and 32 characters.' };
+      }
+      const salt = crypto.randomBytes(16).toString('hex');
+      const hashed = hashPin(trimmedNew, salt);
+      this.setSetting('pin_salt', salt);
+      this.setSetting('pin_hash', hashed);
+      this.setSetting('pin_enabled', '1');
+      this.setSetting('pin_using_default', '0');
+      this.setSetting('pin_initialized', '1');
+      return { ok: true, data: { pinReset: true } };
+    }
+
+    return { ok: true, data: { pinReset: false } };
   }
 
   // --- Sample Seed Management ---

@@ -43,6 +43,7 @@ const SAMPLE_BG: BankGuarantee = {
 
 const SAMPLE_SETTINGS: AppSettingsInfo = {
   pinEnabled: false,
+  usingDefaultPin: false,
   municipalityNameEn: 'Birendranagar Municipality',
   municipalityNameNe: 'वीरेन्द्रनगर नगरपालिका',
   officeAddressEn: 'Office of the Municipal Executive, Surkhet, Karnali Province, Nepal',
