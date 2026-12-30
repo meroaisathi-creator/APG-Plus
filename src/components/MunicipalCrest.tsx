@@ -72,10 +72,10 @@ export const MunicipalCrest: React.FC<Props> = ({ logoDataUrl, size = 64 }) => {
         />
         <text
           x="60"
-          y="77"
+          y="76"
           textAnchor="middle"
           fill="#FFFFFF"
-          fontSize="13"
+          fontSize="10.5"
           fontWeight="800"
           fontFamily="Noto Sans Devanagari, sans-serif"
         >

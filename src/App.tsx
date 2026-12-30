@@ -371,8 +371,12 @@ export const App: React.FC = () => {
           />
           {!sidebarCollapsed && (
             <div className="brand-text">
-              <h2>{lang === 'ne' ? 'वीरेन्द्रनगर नगरपालिका' : 'Birendranagar Mun.'}</h2>
-              <p>{lang === 'ne' ? 'बैंक जमानत व्यवस्थापन प्रणाली' : 'Bank Guarantee Mgmt. System'}</p>
+              <h2 style={{ fontSize: 12.5, lineHeight: 1.25 }}>
+                {lang === 'ne'
+                  ? 'बैंक जमानत व्यवस्थापन प्रणाली'
+                  : 'Bank Guarantee Management System'}
+              </h2>
+              <p>{lang === 'ne' ? 'वीरेन्द्रनगर नगरपालिका, सुर्खेत' : 'Birendranagar Municipality'}</p>
             </div>
           )}
           <button
