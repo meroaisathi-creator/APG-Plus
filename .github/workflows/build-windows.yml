@@ -52,7 +52,7 @@ jobs:
       - name: Upload Windows .exe Installers as Workflow Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: Birendranagar-BG-Tracker-Windows-x64
+          name: Bank-Guarantee-Management-System-Windows-x64
           path: |
             release/*.exe
             release/*.blockmap
@@ -63,10 +63,10 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          name: Birendranagar BG Tracker ${{ github.ref_name }}
+          name: Bank Guarantee Management System ${{ github.ref_name }}
           body: |
-            ## Birendranagar Municipality — Offline Bank Guarantee Tracker (${{ github.ref_name }})
-            **वीरेन्द्रनगर नगरपालिका, सुर्खेत, नेपाल**
+            ## Bank Guarantee Management System (${{ github.ref_name }})
+            **वीरेन्द्रनगर नगरपालिका (Birendranagar Municipality, Surkhet, Nepal)**
 
             ### Downloads (Windows 10 / 11 x64)
             - **Setup Installer (`*-Setup-x64.exe`)**: Standard Windows installer with Desktop & Start Menu shortcuts.

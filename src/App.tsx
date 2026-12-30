@@ -372,7 +372,7 @@ export const App: React.FC = () => {
           {!sidebarCollapsed && (
             <div className="brand-text">
               <h2>{lang === 'ne' ? 'वीरेन्द्रनगर नगरपालिका' : 'Birendranagar Mun.'}</h2>
-              <p>{lang === 'ne' ? 'सुर्खेत, कर्णाली प्रदेश' : 'Surkhet • Bank Guarantees'}</p>
+              <p>{lang === 'ne' ? 'बैंक जमानत व्यवस्थापन प्रणाली' : 'Bank Guarantee Mgmt. System'}</p>
             </div>
           )}
           <button

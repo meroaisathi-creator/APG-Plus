@@ -37,7 +37,7 @@ function createWindow(): void {
     height: 880,
     minWidth: 1080,
     minHeight: 700,
-    title: 'Birendranagar Municipality — Bank Guarantee Tracker',
+    title: 'Bank Guarantee Management System — Birendranagar Municipality',
     backgroundColor: '#f4f6f9',
     autoHideMenuBar: true,
     show: false,

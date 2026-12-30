@@ -2,7 +2,7 @@ import type { BgType, GuaranteeStatus, Language, VerificationStatus } from '../t
 import { toNepaliDigits } from './bsDate';
 
 const EN = {
-  appTitle: 'Bank Guarantee Tracker',
+  appTitle: 'Bank Guarantee Management System',
   municipality: 'Birendranagar Municipality',
   officeSubtitle: 'Office of the Municipal Executive, Surkhet',
   province: 'Karnali Province, Nepal',

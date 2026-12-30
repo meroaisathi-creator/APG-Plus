@@ -1,7 +1,7 @@
 {
   "name": "birendranagar-bg-tracker",
-  "version": "1.0.2",
-  "description": "Offline Bank Guarantee Tracking System for Birendranagar Municipality (वीरेन्द्रनगर नगरपालिका, Surkhet, Nepal)",
+  "version": "1.0.3",
+  "description": "Bank Guarantee Management System — Offline Desktop App for Birendranagar Municipality (वीरेन्द्रनगर नगरपालिका, Surkhet, Nepal)",
   "author": "Birendranagar Municipality IT & Accounts Section",
   "license": "MIT",
   "main": "dist-electron/electron/main.js",
