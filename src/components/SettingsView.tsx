@@ -163,13 +163,16 @@ export const SettingsView: React.FC<Props> = ({
               <div style={{ flex: 1, minWidth: 320 }}>
                 <div className="form-grid-3" style={{ marginBottom: 12 }}>
                   <div className="form-field">
-                    <label className="form-label">पत्र संख्या (Patra Sankhya)</label>
+                    <label className="form-label">पत्र संख्या (Patra Sankhya — AUTO FY)</label>
                     <input
                       className="input"
                       value={patraSankhyaPrefix}
                       onChange={(e) => setPatraSankhyaPrefix(e.target.value)}
-                      placeholder="२०८३/८४"
+                      placeholder="AUTO (साउन १ मा स्वतः अद्यावधिक)"
                     />
+                    <span className="form-hint">
+                      AUTO लेख्दा साउन १ गते स्वतः नयाँ आ.व. बन्छ।
+                    </span>
                   </div>
                   <div className="form-field">
                     <label className="form-label">चलानी कोड (Chalani Prefix)</label>

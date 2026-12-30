@@ -2,7 +2,6 @@ import React, { useEffect, useState } from 'react';
 import { FolderOpen, Save, X } from 'lucide-react';
 import {
   BG_TYPES,
-  FISCAL_YEARS,
   NEPAL_BANKS,
   VERIFICATION_STATUSES,
   WARDS_AND_BRANCHES,
@@ -16,6 +15,7 @@ import {
   addDaysAd,
   formatBsReadable,
   getFiscalYearFromAd,
+  getFiscalYearOptions,
   getTodayNepalAd,
   tryAdToBsString,
   tryBsToAd,
@@ -40,10 +40,15 @@ export const GuaranteeFormModal: React.FC<Props> = ({
 }) => {
   const todayAd = getTodayNepalAd();
   const defaultExpiryAd = addDaysAd(todayAd, 180);
+  const fiscalYearOptions = getFiscalYearOptions(
+    todayAd,
+    editing?.fiscal_year ? [editing.fiscal_year] : []
+  );
 
   const [fiscalYear, setFiscalYear] = useState(
     editing?.fiscal_year ?? getFiscalYearFromAd(todayAd)
   );
+  const [fiscalYearTouched, setFiscalYearTouched] = useState(Boolean(editing));
   const [contractId, setContractId] = useState(editing?.contract_id ?? '');
   const [projectName, setProjectName] = useState(editing?.project_name ?? '');
   const [wardOrBranch, setWardOrBranch] = useState(editing?.ward_or_branch ?? 'Ward 1');
@@ -193,10 +198,19 @@ export const GuaranteeFormModal: React.FC<Props> = ({
             <div className="form-grid-3" style={{ marginBottom: 12 }}>
               <div className="form-field">
                 <label className="form-label">
-                  {lang === 'ne' ? 'आर्थिक वर्ष' : 'Fiscal Year'} <span className="req">*</span>
+                  {lang === 'ne' ? 'आर्थिक वर्ष (स्वतः गणना)' : 'Fiscal Year (Auto)'}{' '}
+                  <span className="req">*</span>
                 </label>
-                <select className="select" value={fiscalYear} onChange={(e) => setFiscalYear(e.target.value)} required>
-                  {FISCAL_YEARS.map((fy) => (
+                <select
+                  className="select"
+                  value={fiscalYear}
+                  onChange={(e) => {
+                    setFiscalYear(e.target.value);
+                    setFiscalYearTouched(true);
+                  }}
+                  required
+                >
+                  {fiscalYearOptions.map((fy) => (
                     <option key={fy} value={fy}>
                       {fy}
                     </option>
@@ -393,7 +407,17 @@ export const GuaranteeFormModal: React.FC<Props> = ({
                   type="date"
                   className="input tabular"
                   value={issueDateAd}
-                  onChange={(e) => setIssueDateAd(e.target.value)}
+                  onChange={(e) => {
+                    const nextIssue = e.target.value;
+                    setIssueDateAd(nextIssue);
+                    if (!fiscalYearTouched && nextIssue) {
+                      try {
+                        setFiscalYear(getFiscalYearFromAd(nextIssue));
+                      } catch {
+                        // ignore out-of-range partial input
+                      }
+                    }
+                  }}
                   required
                 />
               </div>

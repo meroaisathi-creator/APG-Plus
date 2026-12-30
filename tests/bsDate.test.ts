@@ -11,10 +11,12 @@ import {
   daysBetweenAd,
   formatBsReadable,
   fromNepaliDigits,
+  getCurrentFiscalYearNe,
   getDaysInBsMonth,
   getDaysInBsYear,
   getFiscalYearFromAd,
   getFiscalYearFromBs,
+  getFiscalYearOptions,
   isValidAdDate,
   isValidBsDate,
   toNepaliDigits,
@@ -115,13 +117,21 @@ describe('Nepali BS <-> AD Date Converter', () => {
     expect(fromNepaliDigits('२०८३/८४')).toBe('2083/84');
   });
 
-  it('computes official Nepal Fiscal Year (Shrawan 1 boundary)', () => {
+  it('computes official Nepal Fiscal Year (Shrawan 1 boundary) and auto-generates dynamic FY options', () => {
     expect(getFiscalYearFromBs('2083-03-32')).toBe('2082/83'); // Last day of Ashadh 2083
     expect(getFiscalYearFromBs('2083-04-01')).toBe('2083/84'); // Shrawan 1, 2083
     expect(getFiscalYearFromBs('2083-09-14')).toBe('2083/84');
     expect(getFiscalYearFromAd('2026-12-29')).toBe('2083/84');
     expect(getFiscalYearFromAd('2026-07-16')).toBe('2082/83');
     expect(getFiscalYearFromAd('2026-07-17')).toBe('2083/84');
+    expect(getCurrentFiscalYearNe('2026-12-29')).toBe('२०८३/८४');
+
+    // Automatically rolls over on Shrawan 1, 2084 (2027-07-17) and includes future years
+    expect(getCurrentFiscalYearNe('2027-07-17')).toBe('२०८४/८५');
+    const fyList2084 = getFiscalYearOptions('2027-07-17', ['2078/79']);
+    expect(fyList2084).toContain('2078/79');
+    expect(fyList2084).toContain('2084/85');
+    expect(fyList2084).toContain('2086/87');
   });
 
   it('computes AD day addition and differences accurately (for claim_deadline_ad)', () => {

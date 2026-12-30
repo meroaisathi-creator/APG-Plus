@@ -339,3 +339,32 @@ export function getFiscalYearFromBs(bsInput: string | BsDate): string {
 export function getFiscalYearFromAd(adDateStr: string): string {
   return getFiscalYearFromBs(adToBs(adDateStr));
 }
+
+export function getCurrentFiscalYearNe(referenceDateAd: string = getTodayNepalAd()): string {
+  return toNepaliDigits(getFiscalYearFromAd(referenceDateAd));
+}
+
+/**
+ * Generates a dynamic list of Nepal Fiscal Years around the given date
+ * (default: 4 past FYs through 2 upcoming FYs) plus any extra FYs already
+ * stored in existing records, sorted chronologically.
+ */
+export function getFiscalYearOptions(
+  referenceDateAd: string = getTodayNepalAd(),
+  extraFiscalYears: string[] = [],
+  yearsBack = 4,
+  yearsForward = 2
+): string[] {
+  const currentFy = getFiscalYearFromAd(referenceDateAd);
+  const startBsYear = Number(currentFy.split('/')[0]);
+  const set = new Set<string>();
+
+  for (let y = startBsYear - yearsBack; y <= startBsYear + yearsForward; y++) {
+    set.add(`${y}/${pad2((y + 1) % 100)}`);
+  }
+  for (const fy of extraFiscalYears) {
+    if (fy?.trim()) set.add(fy.trim());
+  }
+
+  return Array.from(set).sort((a, b) => a.localeCompare(b));
+}

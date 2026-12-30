@@ -5,6 +5,7 @@ import path from 'node:path';
 import {
   addDaysAd,
   daysBetweenAd,
+  getCurrentFiscalYearNe,
   getTodayNepalAd,
   isValidAdDate,
   tryAdToBsString,
@@ -107,7 +108,7 @@ const DEFAULT_SETTINGS: Record<string, string> = {
   office_address_en: 'Office of the Municipal Executive, Surkhet, Karnali Province, Nepal',
   office_address_ne: 'नगर कार्यपालिकाको कार्यालय, सुर्खेत, कर्णाली प्रदेश, नेपाल',
   default_officer_name: 'Accounts Officer',
-  patra_sankhya_prefix: '२०८३/८४',
+  patra_sankhya_prefix: 'AUTO',
   default_chalani_prefix: 'आ.प्र.शा.',
   signatory_name: '',
   signatory_title_ne: 'प्रमुख प्रशासकीय अधिकृत',
@@ -1130,6 +1131,12 @@ export class DatabaseService {
       dbSizeBytes = 0;
     }
 
+    const rawPatra = this.getSetting('patra_sankhya_prefix');
+    const resolvedPatra =
+      !rawPatra || rawPatra.toUpperCase() === 'AUTO'
+        ? getCurrentFiscalYearNe(this.getReferenceDateAd())
+        : rawPatra;
+
     return {
       pinEnabled: this.getSetting('pin_enabled') === '1',
       municipalityNameEn: this.getSetting('municipality_name_en'),
@@ -1137,7 +1144,7 @@ export class DatabaseService {
       officeAddressEn: this.getSetting('office_address_en'),
       officeAddressNe: this.getSetting('office_address_ne'),
       defaultOfficerName: this.getSetting('default_officer_name'),
-      patraSankhyaPrefix: this.getSetting('patra_sankhya_prefix'),
+      patraSankhyaPrefix: resolvedPatra,
       defaultChalaniPrefix: this.getSetting('default_chalani_prefix'),
       signatoryName: this.getSetting('signatory_name'),
       signatoryTitleNe: this.getSetting('signatory_title_ne'),

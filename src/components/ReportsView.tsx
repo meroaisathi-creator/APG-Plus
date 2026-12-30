@@ -2,7 +2,6 @@ import React, { useMemo, useState } from 'react';
 import { Download, FileSpreadsheet, FileText, Printer, RotateCcw } from 'lucide-react';
 import {
   BG_TYPES,
-  FISCAL_YEARS,
   GUARANTEE_STATUSES,
   NEPAL_BANKS,
   WARDS_AND_BRANCHES,
@@ -12,7 +11,7 @@ import {
   type GuaranteeFilters,
   type Language,
 } from '../types/guarantee';
-import { adToBsString, formatBsReadable, toNepaliDigits } from '../utils/bsDate';
+import { adToBsString, formatBsReadable, getFiscalYearOptions, toNepaliDigits } from '../utils/bsDate';
 import { formatNpr, formatNumber } from '../utils/format';
 import {
   t,
@@ -308,7 +307,10 @@ export const ReportsView: React.FC<Props> = ({
         <div className="filter-row">
           <select className="select" value={fiscalYear} onChange={(e) => setFiscalYear(e.target.value)}>
             <option value="ALL">{t(lang, 'allFiscalYears')}</option>
-            {FISCAL_YEARS.map((fy) => (
+            {getFiscalYearOptions(
+              summary.referenceDateAd,
+              allGuarantees.map((g) => g.fiscal_year)
+            ).map((fy) => (
               <option key={fy} value={fy}>
                 FY {fy}
               </option>

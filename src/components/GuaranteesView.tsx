@@ -2,7 +2,6 @@ import React from 'react';
 import { Download, FileSpreadsheet, FolderOpen, RotateCcw, Search } from 'lucide-react';
 import {
   BG_TYPES,
-  FISCAL_YEARS,
   GUARANTEE_STATUSES,
   NEPAL_BANKS,
   VERIFICATION_STATUSES,
@@ -11,6 +10,7 @@ import {
   type GuaranteeFilters,
   type Language,
 } from '../types/guarantee';
+import { getFiscalYearOptions } from '../utils/bsDate';
 import { formatNpr, formatNumber } from '../utils/format';
 import {
   t,
@@ -46,6 +46,10 @@ export const GuaranteesView: React.FC<Props> = ({
 }) => {
   const totalAmount = guarantees.reduce((s, g) => s + g.amount_npr, 0);
   const totalRemaining = guarantees.reduce((s, g) => s + g.remaining_balance_npr, 0);
+  const fiscalYearOptions = getFiscalYearOptions(
+    referenceDateAd,
+    guarantees.map((g) => g.fiscal_year)
+  );
 
   const patch = (partial: Partial<GuaranteeFilters>) =>
     onChangeFilters({ ...filters, ...partial });
@@ -88,7 +92,7 @@ export const GuaranteesView: React.FC<Props> = ({
             onChange={(e) => patch({ fiscal_year: e.target.value })}
           >
             <option value="ALL">{t(lang, 'allFiscalYears')}</option>
-            {FISCAL_YEARS.map((fy) => (
+            {fiscalYearOptions.map((fy) => (
               <option key={fy} value={fy}>
                 FY {fy}
               </option>

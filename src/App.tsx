@@ -7,6 +7,8 @@ import {
   LayoutDashboard,
   Lock,
   Mail,
+  PanelLeftClose,
+  PanelLeftOpen,
   Plus,
   Printer,
   Settings,
@@ -63,8 +65,38 @@ export const App: React.FC = () => {
 
   const [lang, setLang] = useState<Language>('en');
   const [nav, setNav] = useState<NavTab>('dashboard');
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('bg_sidebar_collapsed') === '1';
+    } catch {
+      return false;
+    }
+  });
   const [locked, setLocked] = useState<boolean>(false);
   const [booting, setBooting] = useState<boolean>(true);
+
+  const toggleSidebar = useCallback(() => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem('bg_sidebar_collapsed', next ? '1' : '0');
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  }, []);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') {
+        e.preventDefault();
+        toggleSidebar();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [toggleSidebar]);
 
   const [dashboard, setDashboard] = useState<DashboardSummary | null>(null);
   const [guarantees, setGuarantees] = useState<BankGuarantee[]>([]);
@@ -330,32 +362,55 @@ export const App: React.FC = () => {
 
   return (
     <div className="app-shell">
-      {/* Left Institutional Sidebar */}
-      <aside className="sidebar">
+      {/* Left Institutional Sidebar (Expandable / Minimizable) */}
+      <aside className={`sidebar ${sidebarCollapsed ? 'collapsed' : ''}`}>
         <div className="sidebar-brand">
-          <MunicipalCrest logoDataUrl={settings?.municipalityLogoDataUrl} size={42} />
-          <div className="brand-text">
-            <h2>{lang === 'ne' ? 'वीरेन्द्रनगर नगरपालिका' : 'Birendranagar Mun.'}</h2>
-            <p>{lang === 'ne' ? 'सुर्खेत, कर्णाली प्रदेश' : 'Surkhet • Bank Guarantees'}</p>
-          </div>
+          <MunicipalCrest
+            logoDataUrl={settings?.municipalityLogoDataUrl}
+            size={sidebarCollapsed ? 36 : 42}
+          />
+          {!sidebarCollapsed && (
+            <div className="brand-text">
+              <h2>{lang === 'ne' ? 'वीरेन्द्रनगर नगरपालिका' : 'Birendranagar Mun.'}</h2>
+              <p>{lang === 'ne' ? 'सुर्खेत, कर्णाली प्रदेश' : 'Surkhet • Bank Guarantees'}</p>
+            </div>
+          )}
+          <button
+            className="sidebar-collapse-btn"
+            onClick={toggleSidebar}
+            title={
+              sidebarCollapsed
+                ? lang === 'ne'
+                  ? 'साइडबार विस्तार गर्नुहोस् (Ctrl+B)'
+                  : 'Expand sidebar (Ctrl+B)'
+                : lang === 'ne'
+                ? 'साइडबार सानो पार्नुहोस् (Ctrl+B)'
+                : 'Minimize sidebar (Ctrl+B)'
+            }
+            aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Minimize sidebar'}
+          >
+            {sidebarCollapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
+          </button>
         </div>
 
         <nav className="sidebar-nav" aria-label="Main Navigation">
           <button
             className={`nav-item ${nav === 'dashboard' ? 'active' : ''}`}
             onClick={() => setNav('dashboard')}
+            title={t(lang, 'navDashboard')}
           >
-            <LayoutDashboard size={17} />
-            <span>{t(lang, 'navDashboard')}</span>
+            <LayoutDashboard size={18} />
+            {!sidebarCollapsed && <span>{t(lang, 'navDashboard')}</span>}
           </button>
 
           <button
             className={`nav-item ${nav === 'guarantees' ? 'active' : ''}`}
             onClick={() => setNav('guarantees')}
+            title={`${t(lang, 'navGuarantees')}${dashboard ? ` (${dashboard.totalCount})` : ''}`}
           >
-            <FileSpreadsheet size={17} />
-            <span>{t(lang, 'navGuarantees')}</span>
-            {dashboard && (
+            <FileSpreadsheet size={18} />
+            {!sidebarCollapsed && <span>{t(lang, 'navGuarantees')}</span>}
+            {!sidebarCollapsed && dashboard && (
               <span className="nav-badge" style={{ background: 'rgba(255,255,255,0.18)' }}>
                 {dashboard.totalCount}
               </span>
@@ -365,51 +420,63 @@ export const App: React.FC = () => {
           <button
             className={`nav-item ${nav === 'letters' ? 'active' : ''}`}
             onClick={() => setNav('letters')}
+            title={t(lang, 'navLetters')}
           >
-            <Mail size={17} />
-            <span>{t(lang, 'navLetters')}</span>
+            <Mail size={18} />
+            {!sidebarCollapsed && <span>{t(lang, 'navLetters')}</span>}
           </button>
 
           <button
             className={`nav-item ${nav === 'reports' ? 'active' : ''}`}
             onClick={() => setNav('reports')}
+            title={t(lang, 'navReports')}
           >
-            <Printer size={17} />
-            <span>{t(lang, 'navReports')}</span>
+            <Printer size={18} />
+            {!sidebarCollapsed && <span>{t(lang, 'navReports')}</span>}
           </button>
 
           <button
             className={`nav-item ${nav === 'history' ? 'active' : ''}`}
             onClick={() => setNav('history')}
+            title={t(lang, 'navHistory')}
           >
-            <History size={17} />
-            <span>{t(lang, 'navHistory')}</span>
+            <History size={18} />
+            {!sidebarCollapsed && <span>{t(lang, 'navHistory')}</span>}
           </button>
 
           <button
             className={`nav-item ${nav === 'settings' ? 'active' : ''}`}
             onClick={() => setNav('settings')}
+            title={t(lang, 'navSettings')}
           >
-            <Settings size={17} />
-            <span>{t(lang, 'navSettings')}</span>
+            <Settings size={18} />
+            {!sidebarCollapsed && <span>{t(lang, 'navSettings')}</span>}
           </button>
         </nav>
 
         <div className="sidebar-footer">
-          <div className="offline-pill">
+          <div className="offline-pill" title={t(lang, 'offlineBadge')}>
             <span className="offline-dot" />
-            <span>{t(lang, 'offlineBadge')}</span>
+            {!sidebarCollapsed && <span>{t(lang, 'offlineBadge')}</span>}
           </div>
 
-          <button className="sidebar-action-btn" onClick={handleBackup}>
-            <HardDrive size={14} />
-            <span>{t(lang, 'quickBackup')}</span>
+          <button
+            className="sidebar-action-btn"
+            onClick={handleBackup}
+            title={t(lang, 'quickBackup')}
+          >
+            <HardDrive size={15} />
+            {!sidebarCollapsed && <span>{t(lang, 'quickBackup')}</span>}
           </button>
 
           {settings?.pinEnabled && (
-            <button className="sidebar-action-btn" onClick={() => setLocked(true)}>
-              <Lock size={14} />
-              <span>{t(lang, 'lockApp')}</span>
+            <button
+              className="sidebar-action-btn"
+              onClick={() => setLocked(true)}
+              title={t(lang, 'lockApp')}
+            >
+              <Lock size={15} />
+              {!sidebarCollapsed && <span>{t(lang, 'lockApp')}</span>}
             </button>
           )}
         </div>
@@ -418,15 +485,33 @@ export const App: React.FC = () => {
       {/* Main Content Area */}
       <div className="main-column">
         <header className="topbar">
-          <div className="topbar-left">
-            <h1 className="topbar-title">{navTitle[nav]}</h1>
-            <div className="topbar-meta tabular">
-              <span>{t(lang, 'municipality')}</span>
-              <span>•</span>
-              <span>
-                {formatBsReadable(todayBs, lang)} ({todayAd})
-              </span>
-              <span className="fy-chip">FY {currentFy}</span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
+            <button
+              className="btn btn-secondary btn-sm"
+              onClick={toggleSidebar}
+              title={
+                sidebarCollapsed
+                  ? lang === 'ne'
+                    ? 'साइडबार विस्तार गर्नुहोस् (Ctrl+B)'
+                    : 'Expand Sidebar (Ctrl+B)'
+                  : lang === 'ne'
+                  ? 'साइडबार सानो पार्नुहोस् (Ctrl+B)'
+                  : 'Minimize Sidebar (Ctrl+B)'
+              }
+              style={{ padding: '6px 8px' }}
+            >
+              {sidebarCollapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
+            </button>
+            <div className="topbar-left">
+              <h1 className="topbar-title">{navTitle[nav]}</h1>
+              <div className="topbar-meta tabular">
+                <span>{t(lang, 'municipality')}</span>
+                <span>•</span>
+                <span>
+                  {formatBsReadable(todayBs, lang)} ({todayAd})
+                </span>
+                <span className="fy-chip">FY {currentFy}</span>
+              </div>
             </div>
           </div>
 
