@@ -506,6 +506,10 @@ export const App: React.FC = () => {
             >
               {sidebarCollapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
             </button>
+            <MunicipalCrest
+              logoDataUrl={settings?.municipalityLogoDataUrl}
+              size={42}
+            />
             <div className="topbar-left">
               <h1 className="topbar-title">वीरेन्द्रनगर नगरपालिका, सुर्खेत</h1>
               <div className="topbar-meta tabular">
