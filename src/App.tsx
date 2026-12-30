@@ -507,22 +507,6 @@ export const App: React.FC = () => {
       <div className="main-column">
         <header className="topbar">
           <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
-            <button
-              className="btn btn-secondary btn-sm"
-              onClick={toggleSidebar}
-              title={
-                sidebarCollapsed
-                  ? lang === 'ne'
-                    ? 'साइडबार विस्तार गर्नुहोस् (Ctrl+B)'
-                    : 'Expand Sidebar (Ctrl+B)'
-                  : lang === 'ne'
-                  ? 'साइडबार सानो पार्नुहोस् (Ctrl+B)'
-                  : 'Minimize Sidebar (Ctrl+B)'
-              }
-              style={{ padding: '6px 8px' }}
-            >
-              {sidebarCollapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
-            </button>
             <MunicipalCrest
               logoDataUrl={settings?.municipalityLogoDataUrl}
               size={42}
