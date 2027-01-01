@@ -275,23 +275,57 @@ function registerIpcHandlers(): void {
 }
 
 app.whenReady().then(() => {
-  dbService = new DatabaseService(getDatabasePath());
-  registerIpcHandlers();
-  createWindow();
+  try {
+    dbService = new DatabaseService(getDatabasePath());
 
-  // Check for due daily automatic SMS alert shortly after startup and every 60s
-  setTimeout(() => {
-    void dbService?.checkAndRunDailyAutoSms().catch(() => {});
-  }, 8_000);
-  smsSchedulerTimer = setInterval(() => {
-    void dbService?.checkAndRunDailyAutoSms().catch(() => {});
-  }, 60_000);
-
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) {
-      createWindow();
+    if (process.env.BG_TRACKER_SMOKE_TEST === '1') {
+      const summary = dbService.getDashboardSummary();
+      const settings = dbService.getSettingsInfo();
+      dbService.persistEncrypted();
+      dbService.close();
+      console.log(
+        `[BGMS Electron Smoke Test OK] total=${summary.totalCount} encrypted=${settings.dbEncrypted} pin=${settings.pinEnabled}`
+      );
+      app.exit(0);
+      return;
     }
-  });
+
+    registerIpcHandlers();
+    createWindow();
+
+    // Check for due daily automatic SMS alert shortly after startup and every 60s
+    setTimeout(() => {
+      void dbService?.checkAndRunDailyAutoSms().catch(() => {});
+    }, 8_000);
+    smsSchedulerTimer = setInterval(() => {
+      void dbService?.checkAndRunDailyAutoSms().catch(() => {});
+    }, 60_000);
+
+    app.on('activate', () => {
+      if (BrowserWindow.getAllWindows().length === 0) {
+        createWindow();
+      }
+    });
+  } catch (err) {
+    const detail = err instanceof Error ? `${err.message}\n\n${err.stack || ''}` : String(err);
+    try {
+      const logPath = path.join(app.getPath('userData'), 'startup-error.log');
+      fs.mkdirSync(path.dirname(logPath), { recursive: true });
+      fs.writeFileSync(logPath, `[${new Date().toISOString()}]\n${detail}\n`, 'utf8');
+    } catch {
+      // ignore log write failure
+    }
+    if (process.env.BG_TRACKER_SMOKE_TEST === '1') {
+      console.error('[BGMS Electron Smoke Test FAILED]', detail);
+      app.exit(1);
+      return;
+    }
+    dialog.showErrorBox(
+      'Bank Guarantee Management System — Startup Error',
+      `Failed to start application:\n\n${err instanceof Error ? err.message : String(err)}`
+    );
+    app.quit();
+  }
 });
 
 app.on('window-all-closed', () => {

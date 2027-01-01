@@ -46,6 +46,19 @@ jobs:
       - name: Rebuild Native SQLite Addon for Electron (Windows x64)
         run: npm run rebuild:electron
 
+      - name: Verify Real Electron 33 Windows Startup & AES-256-GCM Vault
+        shell: pwsh
+        env:
+          BG_TRACKER_SMOKE_TEST: '1'
+          BG_TRACKER_DB_PATH: '${{ runner.temp }}\bgms_ci_smoke.db'
+        run: |
+          npx electron .
+          if (!(Test-Path $env:BG_TRACKER_DB_PATH)) { throw "Encrypted DB file was not created!" }
+          $bytes = [System.IO.File]::ReadAllBytes($env:BG_TRACKER_DB_PATH)
+          $magic = [System.Text.Encoding]::ASCII.GetString($bytes[0..7])
+          if ($magic -ne "BGMSENC1") { throw "Expected BGMSENC1 encrypted header, got: $magic" }
+          Write-Host "Verified real Electron 33 Windows startup + AES-256-GCM vault ($($bytes.Length) bytes)!"
+
       - name: Package Windows NSIS Installer & Portable Executable
         run: npx electron-builder --win nsis portable --x64 --publish never
 

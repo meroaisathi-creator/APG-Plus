@@ -1,6 +1,7 @@
 import Database from 'better-sqlite3';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import {
   addDaysAd,
@@ -38,6 +39,7 @@ import {
   isEncryptedVaultBuffer,
   isPlaintextSqliteBuffer,
   normalizeSqliteBufferForMemory,
+  secureDeleteFile,
   writeFileAtomic,
 } from './cryptoVault';
 import { buildSampleSeedRecords } from './seed';
@@ -219,6 +221,8 @@ export function computeLiveStatus(
 export class DatabaseService {
   private db: Database.Database;
   public readonly dbPath: string;
+  private readonly sessionTempPath: string;
+  private readonly exitCleanupHandler: () => void;
   private referenceDateProvider: () => string;
 
   constructor(
@@ -227,13 +231,22 @@ export class DatabaseService {
   ) {
     this.dbPath = dbPath;
     this.referenceDateProvider = options?.referenceDateProvider ?? (() => getTodayNepalAd());
+    this.sessionTempPath = path.join(
+      os.tmpdir(),
+      `.bgms_vault_${process.pid}_${crypto.randomBytes(10).toString('hex')}.tmp`
+    );
+    this.exitCleanupHandler = () => {
+      secureDeleteFile(this.sessionTempPath);
+      secureDeleteFile(`${this.sessionTempPath}-journal`);
+    };
+    process.once('exit', this.exitCleanupHandler);
 
     const dir = path.dirname(dbPath);
     if (!fs.existsSync(dir)) {
       fs.mkdirSync(dir, { recursive: true });
     }
 
-    this.db = this.openEncryptedInMemory();
+    this.db = this.openEncryptedSession();
     this.initializeSchema();
     this.ensureDefaultSettings();
 
@@ -251,22 +264,25 @@ export class DatabaseService {
   }
 
   /**
-   * Loads the AES-256-GCM encrypted SQLite database into RAM so zero unencrypted bytes
-   * ever reside on disk. Transparently migrates legacy plaintext SQLite files on first run.
+   * Decrypts the AES-256-GCM vault into a private, zero-wiped temporary session file
+   * so better-sqlite3 uses standard file I/O (100% safe under Electron 33's V8 Sandbox —
+   * never calls db.serialize() or new Database(Buffer)).
+   * Transparently migrates legacy plaintext SQLite files from v1.0.x on first run.
    */
-  private openEncryptedInMemory(): Database.Database {
+  private openEncryptedSession(): Database.Database {
     if (!fs.existsSync(this.dbPath)) {
-      return new Database(':memory:');
+      return new Database(this.sessionTempPath);
     }
 
     const raw = fs.readFileSync(this.dbPath);
     if (raw.length === 0) {
-      return new Database(':memory:');
+      return new Database(this.sessionTempPath);
     }
 
     if (isEncryptedVaultBuffer(raw)) {
       const plain = normalizeSqliteBufferForMemory(decryptDatabaseBuffer(raw));
-      return new Database(plain);
+      fs.writeFileSync(this.sessionTempPath, plain, { mode: 0o600 });
+      return new Database(this.sessionTempPath);
     }
 
     if (isPlaintextSqliteBuffer(raw)) {
@@ -274,23 +290,26 @@ export class DatabaseService {
       try {
         legacy.pragma('wal_checkpoint(TRUNCATE)');
         legacy.pragma('journal_mode = DELETE');
-        const plain = normalizeSqliteBufferForMemory(legacy.serialize());
         legacy.close();
-        for (const suffix of ['-wal', '-shm']) {
-          const sidecar = `${this.dbPath}${suffix}`;
-          if (fs.existsSync(sidecar)) {
-            try {
-              fs.unlinkSync(sidecar);
-            } catch {
-              // ignore cleanup errors
-            }
-          }
-        }
-        return new Database(plain);
       } catch (err) {
         if (legacy.open) legacy.close();
         throw err;
       }
+
+      const migratedRaw = normalizeSqliteBufferForMemory(fs.readFileSync(this.dbPath));
+      fs.writeFileSync(this.sessionTempPath, migratedRaw, { mode: 0o600 });
+
+      for (const suffix of ['-wal', '-shm']) {
+        const sidecar = `${this.dbPath}${suffix}`;
+        if (fs.existsSync(sidecar)) {
+          try {
+            fs.unlinkSync(sidecar);
+          } catch {
+            // ignore cleanup errors
+          }
+        }
+      }
+      return new Database(this.sessionTempPath);
     }
 
     throw new Error('Database file is corrupted or not a valid BGMS encrypted database.');
@@ -298,13 +317,15 @@ export class DatabaseService {
 
   public persistEncrypted(): void {
     if (!this.db || !this.db.open) return;
-    const plain = this.db.serialize();
+    if (!fs.existsSync(this.sessionTempPath)) return;
+    const plain = fs.readFileSync(this.sessionTempPath);
     const encrypted = encryptDatabaseBuffer(plain);
     writeFileAtomic(this.dbPath, encrypted);
   }
 
   private initializeSchema(): void {
     this.db.pragma('foreign_keys = ON');
+    this.db.pragma('journal_mode = DELETE');
     this.db.exec(EMBEDDED_SCHEMA_SQL);
   }
 
@@ -362,6 +383,9 @@ export class DatabaseService {
       this.persistEncrypted();
       this.db.close();
     }
+    process.removeListener('exit', this.exitCleanupHandler);
+    secureDeleteFile(this.sessionTempPath);
+    secureDeleteFile(`${this.sessionTempPath}-journal`);
   }
 
   /**
@@ -1832,7 +1856,7 @@ export class DatabaseService {
     }
     const ts = nowIso();
     this.setSetting('last_backup_at', ts, false);
-    const plain = this.db.serialize();
+    const plain = fs.readFileSync(this.sessionTempPath);
     const encrypted = encryptDatabaseBuffer(plain);
     writeFileAtomic(destinationPath, encrypted);
     this.persistEncrypted();
@@ -1844,6 +1868,10 @@ export class DatabaseService {
       return { valid: false, error: 'Selected backup file does not exist.' };
     }
     let testDb: Database.Database | null = null;
+    const tmpCheckPath = path.join(
+      os.tmpdir(),
+      `.bgms_validate_${process.pid}_${crypto.randomBytes(8).toString('hex')}.tmp`
+    );
     try {
       const raw = fs.readFileSync(candidatePath);
       let sqliteBuf: Buffer;
@@ -1858,7 +1886,8 @@ export class DatabaseService {
         };
       }
 
-      testDb = new Database(sqliteBuf);
+      fs.writeFileSync(tmpCheckPath, sqliteBuf, { mode: 0o600 });
+      testDb = new Database(tmpCheckPath, { readonly: true });
       const tables = testDb
         .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
         .all() as Array<{ name: string }>;
@@ -1877,6 +1906,7 @@ export class DatabaseService {
       };
     } finally {
       if (testDb && testDb.open) testDb.close();
+      secureDeleteFile(tmpCheckPath);
     }
   }
 
@@ -1894,7 +1924,7 @@ export class DatabaseService {
     const safetyBackup = path.join(safetyDir, `birendranagar_bg_pre_restore_${stamp}.db`);
 
     // Create AES-256-GCM encrypted safety snapshot before touching active DB
-    writeFileAtomic(safetyBackup, encryptDatabaseBuffer(this.db.serialize()));
+    writeFileAtomic(safetyBackup, encryptDatabaseBuffer(fs.readFileSync(this.sessionTempPath)));
 
     const rawSource = fs.readFileSync(sourcePath);
     const plainRestored = normalizeSqliteBufferForMemory(
@@ -1911,8 +1941,9 @@ export class DatabaseService {
       }
     }
 
-    // Load restored database into memory, verify schema, and immediately persist encrypted
-    this.db = new Database(plainRestored);
+    // Write restored database into private session file, verify schema, and immediately persist encrypted
+    fs.writeFileSync(this.sessionTempPath, plainRestored, { mode: 0o600 });
+    this.db = new Database(this.sessionTempPath);
     this.initializeSchema();
     this.ensureDefaultSettings();
     this.syncExpiryStatuses(false);

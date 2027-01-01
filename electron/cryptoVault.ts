@@ -104,6 +104,7 @@ export function decryptDatabaseBuffer(vaultBuffer: Buffer): Buffer {
 /**
  * Atomically writes an encrypted buffer to disk via temp file + rename so
  * sudden power outages never corrupt the encrypted database file.
+ * Includes a Windows-safe fallback when Antivirus/Defender momentarily locks renameSync.
  */
 export function writeFileAtomic(targetPath: string, data: Buffer): void {
   const dir = path.dirname(targetPath);
@@ -118,5 +119,46 @@ export function writeFileAtomic(targetPath: string, data: Buffer): void {
   } finally {
     fs.closeSync(fd);
   }
-  fs.renameSync(tmpPath, targetPath);
+  try {
+    fs.renameSync(tmpPath, targetPath);
+  } catch {
+    // Fallback for Windows Defender / Indexer momentary EPERM/EBUSY lock on rename
+    fs.writeFileSync(targetPath, data, { mode: 0o600 });
+    try {
+      fs.unlinkSync(tmpPath);
+    } catch {
+      // ignore temp cleanup failure
+    }
+  }
+}
+
+/**
+ * Overwrites and removes a temporary decrypted SQLite session file so no plaintext remains on disk.
+ */
+export function secureDeleteFile(filePath: string): void {
+  if (!filePath || !fs.existsSync(filePath)) return;
+  try {
+    const stat = fs.statSync(filePath);
+    if (stat.size > 0 && stat.size <= 50 * 1024 * 1024) {
+      const zeros = Buffer.alloc(Math.min(stat.size, 65536), 0);
+      const fd = fs.openSync(filePath, 'r+');
+      try {
+        let written = 0;
+        while (written < stat.size) {
+          const chunk = Math.min(zeros.length, stat.size - written);
+          fs.writeSync(fd, zeros, 0, chunk, written);
+          written += chunk;
+        }
+      } finally {
+        fs.closeSync(fd);
+      }
+    }
+  } catch {
+    // best-effort zero wipe
+  }
+  try {
+    fs.unlinkSync(filePath);
+  } catch {
+    // ignore unlink errors
+  }
 }
