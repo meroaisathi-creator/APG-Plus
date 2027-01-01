@@ -292,6 +292,28 @@ export interface SmsLogEntry {
   guarantee_id: number | null;
 }
 
+export type LicenseType = 'TRIAL' | 'LICENSED' | 'LIFETIME';
+
+export interface LicenseStatusInfo {
+  licenseType: LicenseType;
+  startDateAd: string;
+  expiryDateAd: string | null; // null when LIFETIME
+  expiryDateBs: string | null;
+  daysRemaining: number | null; // null when LIFETIME
+  isExpired: boolean;
+  clockTampered: boolean;
+  note: string;
+  updatedAt: string | null;
+}
+
+export interface SuperAdminLicensePayload {
+  superAdminCode: string;
+  mode: 'extend_days' | 'set_expiry_date' | 'lifetime' | 'reset_trial';
+  days?: number;
+  expiryDateAd?: string;
+  note?: string;
+}
+
 export interface AppSettingsInfo {
   pinEnabled: boolean;
   usingDefaultPin: boolean;
@@ -316,6 +338,7 @@ export interface AppSettingsInfo {
   lastBackupAt: string | null;
   sampleCount: number;
   smsConfig: SmsConfig;
+  license: LicenseStatusInfo;
 }
 
 export type AppSettingsPatch = Partial<{
@@ -358,6 +381,11 @@ export interface BgTrackerApi {
   setPin(newPin: string, currentPin?: string): Promise<OperationResult>;
   disablePin(currentPin: string): Promise<OperationResult>;
   recoverPin(recoveryCode: string, newPin?: string): Promise<OperationResult<{ pinReset: boolean }>>;
+  getLicenseStatus(): Promise<LicenseStatusInfo>;
+  verifySuperAdmin(code: string): Promise<{ valid: boolean }>;
+  updateLicenseBySuperAdmin(
+    payload: SuperAdminLicensePayload
+  ): Promise<OperationResult<LicenseStatusInfo>>;
   updateSmsConfig(patch: SmsConfigPatch): Promise<SmsConfig>;
   getSmsLogs(limit?: number): Promise<SmsLogEntry[]>;
   sendTestSms(recipientOverride?: string): Promise<OperationResult<{ recipients: string[]; detail: string }>>;

@@ -347,4 +347,108 @@ describe('SQLite DatabaseService (birendranagar_bg.db)', () => {
       migrated.close();
     }
   });
+
+  it('enforces a 30-day trial with clock-rollback protection and allows Super Admin (9715465265) to extend or activate lifetime', () => {
+    let mockToday = '2026-12-29';
+    const trialPath = path.join(tmpDir, 'trial_license.db');
+    const trialDb = new DatabaseService(trialPath, {
+      autoSeedOnFirstRun: false,
+      referenceDateProvider: () => mockToday,
+    });
+
+    try {
+      // 1. Fresh install starts a 30-day trial
+      const initial = trialDb.getLicenseStatus();
+      expect(initial.licenseType).toBe('TRIAL');
+      expect(initial.startDateAd).toBe('2026-12-29');
+      expect(initial.expiryDateAd).toBe('2027-01-28');
+      expect(initial.daysRemaining).toBe(30);
+      expect(initial.isExpired).toBe(false);
+      expect(initial.clockTampered).toBe(false);
+
+      // 2. Day 31 -> trial expires
+      mockToday = '2027-01-29';
+      const expired = trialDb.getLicenseStatus();
+      expect(expired.isExpired).toBe(true);
+      expect(expired.daysRemaining).toBe(-1);
+
+      // 3. Rolling system clock backward cannot bypass expiry
+      mockToday = '2027-01-05';
+      const rolledBack = trialDb.getLicenseStatus();
+      expect(rolledBack.clockTampered).toBe(true);
+      expect(rolledBack.isExpired).toBe(true);
+
+      // Restore date to day 31
+      mockToday = '2027-01-29';
+
+      // 4. Wrong Super Admin code is rejected
+      expect(trialDb.verifySuperAdminCode('1234567890')).toBe(false);
+      const denied = trialDb.updateLicenseBySuperAdmin({
+        superAdminCode: '0000000000',
+        mode: 'extend_days',
+        days: 30,
+      });
+      expect(denied.ok).toBe(false);
+
+      // 5. Valid Super Admin code (Nepali digits) extends expired trial by +30 days
+      expect(trialDb.verifySuperAdminCode('९७१५४६५२६५')).toBe(true);
+      const ext30 = trialDb.updateLicenseBySuperAdmin({
+        superAdminCode: '९७१५४६५२६५',
+        mode: 'extend_days',
+        days: 30,
+        note: 'थप १ महिना नवीकरण',
+      });
+      expect(ext30.ok).toBe(true);
+      expect(ext30.data?.licenseType).toBe('LICENSED');
+      expect(ext30.data?.isExpired).toBe(false);
+      expect(ext30.data?.daysRemaining).toBe(30);
+      expect(ext30.data?.expiryDateAd).toBe('2027-02-28');
+
+      // 6. Extending an already-active license adds on top of current expiry
+      const ext365 = trialDb.updateLicenseBySuperAdmin({
+        superAdminCode: '9715465265',
+        mode: 'extend_days',
+        days: 365,
+      });
+      expect(ext365.ok).toBe(true);
+      expect(ext365.data?.daysRemaining).toBe(395);
+
+      // 7. Lifetime license activation
+      const life = trialDb.updateLicenseBySuperAdmin({
+        superAdminCode: '9715465265',
+        mode: 'lifetime',
+        note: 'वीरेन्द्रनगर नगरपालिका स्थायी इजाजतपत्र',
+      });
+      expect(life.ok).toBe(true);
+      expect(life.data?.licenseType).toBe('LIFETIME');
+      expect(life.data?.isExpired).toBe(false);
+      expect(life.data?.expiryDateAd).toBeNull();
+    } finally {
+      trialDb.close();
+    }
+
+    // 8. Reopening from encrypted disk preserves Lifetime license cleanly
+    const reopened = new DatabaseService(trialPath, {
+      autoSeedOnFirstRun: false,
+      referenceDateProvider: () => '2035-06-15',
+    });
+    try {
+      const persisted = reopened.getLicenseStatus();
+      expect(persisted.licenseType).toBe('LIFETIME');
+      expect(persisted.isExpired).toBe(false);
+      expect(persisted.note).toBe('वीरेन्द्रनगर नगरपालिका स्थायी इजाजतपत्र');
+
+      // 9. Super Admin can also reset back to a 30-day trial
+      const reset = reopened.updateLicenseBySuperAdmin({
+        superAdminCode: '9715465265',
+        mode: 'reset_trial',
+      });
+      expect(reset.ok).toBe(true);
+      expect(reset.data?.licenseType).toBe('TRIAL');
+      expect(reset.data?.daysRemaining).toBe(30);
+      expect(reset.data?.isExpired).toBe(false);
+    } finally {
+      reopened.close();
+    }
+  });
 });

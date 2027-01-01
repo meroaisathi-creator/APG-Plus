@@ -11,6 +11,7 @@ import type {
   RenewPayload,
   SmsConfigPatch,
   StatusTransitionPayload,
+  SuperAdminLicensePayload,
   VerificationPayload,
 } from '../src/types/guarantee';
 
@@ -119,6 +120,15 @@ function registerIpcHandlers(): void {
   ipcMain.handle('bg:pin:disable', (_e, currentPin: string) => dbService.disablePin(currentPin));
   ipcMain.handle('bg:pin:recover', (_e, recoveryCode: string, newPin?: string) =>
     dbService.recoverPin(recoveryCode, newPin)
+  );
+
+  // 30-Day Trial & Super Admin License Management
+  ipcMain.handle('bg:license:status', () => dbService.getLicenseStatus());
+  ipcMain.handle('bg:license:verifySuperAdmin', (_e, code: string) => ({
+    valid: dbService.verifySuperAdminCode(code),
+  }));
+  ipcMain.handle('bg:license:update', (_e, payload: SuperAdminLicensePayload) =>
+    dbService.updateLicenseBySuperAdmin(payload)
   );
 
   // Bulk SMS API & Daily Auto-Alerts

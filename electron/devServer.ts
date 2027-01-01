@@ -188,6 +188,16 @@ const server = http.createServer(async (req, res) => {
       const { recoveryCode, newPin } = await readBody(req);
       return sendJson(res, 200, db.recoverPin(recoveryCode, newPin));
     }
+    if (p === '/api/license/status' && req.method === 'GET') {
+      return sendJson(res, 200, db.getLicenseStatus());
+    }
+    if (p === '/api/license/verify-super-admin' && req.method === 'POST') {
+      const { code } = await readBody(req);
+      return sendJson(res, 200, { valid: db.verifySuperAdminCode(code) });
+    }
+    if (p === '/api/license/update' && req.method === 'POST') {
+      return sendJson(res, 200, db.updateLicenseBySuperAdmin(await readBody(req)));
+    }
     if (p === '/api/sms/config' && req.method === 'PUT') {
       return sendJson(res, 200, db.updateSmsConfig(await readBody(req)));
     }

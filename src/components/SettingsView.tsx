@@ -3,6 +3,8 @@ import {
   BellRing,
   Building2,
   Calendar,
+  Clock,
+  Crown,
   Database,
   Download,
   Eye,
@@ -80,6 +82,7 @@ interface Props {
   >;
   onLoadSamples: () => Promise<void>;
   onRemoveSamples: () => Promise<void>;
+  onOpenLicenseManager: () => void;
 }
 
 export const SettingsView: React.FC<Props> = ({
@@ -96,6 +99,7 @@ export const SettingsView: React.FC<Props> = ({
   onSendDailyAlertNow,
   onLoadSamples,
   onRemoveSamples,
+  onOpenLicenseManager,
 }) => {
   const [officerName, setOfficerName] = useState(settings.defaultOfficerName);
   const [patraSankhyaPrefix, setPatraSankhyaPrefix] = useState(settings.patraSankhyaPrefix);
@@ -285,8 +289,94 @@ export const SettingsView: React.FC<Props> = ({
     });
   };
 
+  const lic = settings.license;
+
   return (
     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(430px, 1fr))', gap: 16 }}>
+      {/* Software License & 30-Day Trial Status */}
+      <div className="card" style={{ gridColumn: '1 / -1' }}>
+        <div className="card-header">
+          <h3 className="card-title">
+            <Crown size={16} color="#1e3a5f" />
+            {lang === 'ne'
+              ? 'सफ्टवेयर लाइसेन्स तथा परीक्षण अवधि (License & Trial Status)'
+              : 'Software License & Trial Period'}
+          </h3>
+          <span
+            className={`badge ${
+              lic.isExpired
+                ? 'badge-expired'
+                : lic.licenseType === 'LIFETIME'
+                ? 'badge-verified'
+                : (lic.daysRemaining ?? 0) <= 7
+                ? 'badge-expiring'
+                : 'badge-active'
+            }`}
+          >
+            {lic.isExpired
+              ? lang === 'ne'
+                ? 'म्याद समाप्त (Expired)'
+                : 'Expired'
+              : lic.licenseType === 'LIFETIME'
+              ? lang === 'ne'
+                ? 'स्थायी / आजीवन लाइसेन्स'
+                : 'Lifetime License'
+              : lic.licenseType === 'LICENSED'
+              ? lang === 'ne'
+                ? `सक्रिय लाइसेन्स (${lic.daysRemaining} दिन बाँकी)`
+                : `Licensed (${lic.daysRemaining}d left)`
+              : lang === 'ne'
+              ? `३०-दिने परीक्षण (${lic.daysRemaining} दिन बाँकी)`
+              : `30-Day Trial (${lic.daysRemaining}d left)`}
+          </span>
+        </div>
+        <div className="card-body">
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 16,
+              flexWrap: 'wrap',
+            }}
+          >
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <div style={{ fontSize: 13.5, fontWeight: 700, color: '#0f172a' }}>
+                {lic.licenseType === 'LIFETIME'
+                  ? lang === 'ne'
+                    ? 'आजीवन / स्थायी नगरपालिका इजाजतपत्र सक्रिय छ'
+                    : 'Permanent Municipal License is active (no expiry)'
+                  : lic.expiryDateAd
+                  ? lang === 'ne'
+                    ? `म्याद सकिने मिति: ${lic.expiryDateBs ? formatBsReadable(lic.expiryDateBs, 'ne') + ' ' : ''}(${lic.expiryDateAd})`
+                    : `Valid Until: ${lic.expiryDateBs ? formatBsReadable(lic.expiryDateBs, 'en') + ' ' : ''}(${lic.expiryDateAd})`
+                  : ''}
+              </div>
+              <div style={{ fontSize: 12, color: '#475569', display: 'flex', alignItems: 'center', gap: 6 }}>
+                <Clock size={13} />
+                <span>
+                  {lic.note ||
+                    (lang === 'ne'
+                      ? 'सुपर एडमिन लगइनमार्फत परीक्षण अवधि थप वा स्थायी लाइसेन्स सक्रिय गर्न सकिन्छ।'
+                      : 'Super Admin can extend the license period or activate a permanent license anytime.')}
+                </span>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={onOpenLicenseManager}
+            >
+              <Crown size={14} />
+              {lang === 'ne'
+                ? 'सुपर एडमिन लगइन / अवधि थप'
+                : 'Super Admin Login / Extend'}
+            </button>
+          </div>
+        </div>
+      </div>
+
       {/* Official Municipal Letterhead, Emblem & Patra/Chalani Settings */}
       <div className="card" style={{ gridColumn: '1 / -1' }}>
         <div className="card-header">

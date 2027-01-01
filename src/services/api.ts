@@ -120,6 +120,17 @@ const httpFallbackApi: BgTrackerApi = {
       method: 'POST',
       body: JSON.stringify({ recoveryCode, newPin }),
     }),
+  getLicenseStatus: () => httpJson('/api/license/status'),
+  verifySuperAdmin: (code: string) =>
+    httpJson<{ valid: boolean }>('/api/license/verify-super-admin', {
+      method: 'POST',
+      body: JSON.stringify({ code }),
+    }),
+  updateLicenseBySuperAdmin: (payload) =>
+    httpJson('/api/license/update', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
   updateSmsConfig: (patch) =>
     httpJson('/api/sms/config', {
       method: 'PUT',

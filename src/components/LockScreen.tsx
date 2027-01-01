@@ -1,6 +1,18 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, Eye, EyeOff, KeyRound, Lock, ShieldCheck, User } from 'lucide-react';
-import type { Language, OperationResult } from '../types/guarantee';
+import {
+  AlertTriangle,
+  ArrowLeft,
+  Clock,
+  Crown,
+  Eye,
+  EyeOff,
+  KeyRound,
+  Lock,
+  ShieldCheck,
+  User,
+} from 'lucide-react';
+import type { Language, LicenseStatusInfo, OperationResult } from '../types/guarantee';
+import { formatBsReadable } from '../utils/bsDate';
 import nexoraLogo from '../assets/nexora-logo.png';
 import { MunicipalCrest } from './MunicipalCrest';
 
@@ -9,7 +21,8 @@ interface Props {
   onChangeLang: (lang: Language) => void;
   logoDataUrl?: string | null;
   defaultOfficerName?: string;
-  usingDefaultPin?: boolean;
+  license?: LicenseStatusInfo | null;
+  onOpenSuperAdmin: () => void;
   onUnlock: (pin: string, officerName?: string) => Promise<boolean>;
   onRecover: (
     recoveryCode: string,
@@ -23,7 +36,8 @@ export const LockScreen: React.FC<Props> = ({
   onChangeLang,
   logoDataUrl,
   defaultOfficerName = 'Accounts Officer',
-  usingDefaultPin = false,
+  license = null,
+  onOpenSuperAdmin,
   onUnlock,
   onRecover,
 }) => {
@@ -110,6 +124,13 @@ export const LockScreen: React.FC<Props> = ({
     }
   };
 
+  const isExpired = Boolean(license?.isExpired);
+  const showTrialBadge =
+    license &&
+    !license.isExpired &&
+    (license.licenseType === 'TRIAL' ||
+      (license.daysRemaining !== null && license.daysRemaining <= 7));
+
   return (
     <div className="lock-screen">
       <div className="lock-card login-card-elevated">
@@ -117,10 +138,44 @@ export const LockScreen: React.FC<Props> = ({
 
         {/* Language Toggle */}
         <div className="login-lang-row">
-          <span className="login-offline-tag">
-            <span className="offline-dot" />
-            {lang === 'ne' ? '१००% अफलाइन' : '100% Offline'}
-          </span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+            <span className="login-offline-tag">
+              <span className="offline-dot" />
+              {lang === 'ne' ? '१००% अफलाइन' : '100% Offline'}
+            </span>
+            {showTrialBadge && license && (
+              <button
+                type="button"
+                onClick={onOpenSuperAdmin}
+                title={
+                  lang === 'ne'
+                    ? 'सुपर एडमिनबाट अवधि थप गर्नुहोस्'
+                    : 'Manage trial / license as Super Admin'
+                }
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 4,
+                  fontSize: 11,
+                  fontWeight: 700,
+                  padding: '3px 8px',
+                  borderRadius: 999,
+                  border: '1px solid #fed7aa',
+                  background: '#fff7ed',
+                  color: '#9a3412',
+                  cursor: 'pointer',
+                  fontFamily: 'inherit',
+                }}
+              >
+                <Clock size={11} />
+                <span className="tabular">
+                  {lang === 'ne'
+                    ? `परीक्षण: ${license.daysRemaining} दिन बाँकी`
+                    : `Trial: ${license.daysRemaining}d left`}
+                </span>
+              </button>
+            )}
+          </div>
           <div className="lang-toggle" role="group" aria-label="Language Switcher">
             <button
               type="button"
@@ -164,7 +219,82 @@ export const LockScreen: React.FC<Props> = ({
           </div>
         </div>
 
-        {mode === 'login' ? (
+        {isExpired ? (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12, textAlign: 'left' }}>
+            <div
+              style={{
+                padding: '14px 14px',
+                borderRadius: 10,
+                background: '#fef2f2',
+                border: '1px solid #fecaca',
+              }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 8,
+                  color: '#991b1b',
+                  fontWeight: 800,
+                  fontSize: 14,
+                  marginBottom: 6,
+                }}
+              >
+                <AlertTriangle size={18} />
+                <span>
+                  {lang === 'ne'
+                    ? 'परीक्षण / लाइसेन्स अवधि समाप्त भयो'
+                    : 'Trial / License Period Expired'}
+                </span>
+              </div>
+              <p style={{ margin: '0 0 8px', fontSize: 12.5, color: '#475569', lineHeight: 1.55 }}>
+                {license?.clockTampered
+                  ? lang === 'ne'
+                    ? 'कम्प्युटरको मिति पछाडि सारिएको वा लाइसेन्स प्रमाणीकरण नमिल्दा प्रणाली लक गरिएको छ। कृपया मिति मिलाउनुहोस् वा सुपर एडमिनमार्फत नवीकरण गर्नुहोस्।'
+                    : 'System clock rollback or license verification mismatch was detected. Please verify the system date or renew via Super Admin.'
+                  : lang === 'ne'
+                  ? 'यस सफ्टवेयरको १-महिने परीक्षण (वा लाइसेन्स) अवधि समाप्त भइसकेको छ। तपाईंको सम्पूर्ण सुरक्षित डाटाबेस यथावत् छ। निरन्तर प्रयोगका लागि सुपर एडमिनमार्फत अवधि थप गर्नुहोस्।'
+                  : 'Your 1-month trial (or license) period has ended. All your encrypted municipal data remains safely preserved. Please log in as Super Admin to extend or activate your license.'}
+              </p>
+              {license?.expiryDateAd && (
+                <div
+                  className="tabular"
+                  style={{
+                    fontSize: 11.5,
+                    fontWeight: 700,
+                    color: '#7f1d1d',
+                    background: '#fee2e2',
+                    padding: '5px 8px',
+                    borderRadius: 6,
+                  }}
+                >
+                  {lang === 'ne' ? 'म्याद सकिएको मिति:' : 'Expired On:'}{' '}
+                  {license.expiryDateBs
+                    ? `${formatBsReadable(license.expiryDateBs, lang)} `
+                    : ''}
+                  ({license.expiryDateAd})
+                </div>
+              )}
+            </div>
+
+            <button
+              type="button"
+              className="btn btn-crimson"
+              onClick={onOpenSuperAdmin}
+              style={{
+                width: '100%',
+                justifyContent: 'center',
+                padding: '11px 14px',
+                fontSize: 13.5,
+              }}
+            >
+              <Crown size={16} />
+              {lang === 'ne'
+                ? 'सुपर एडमिन लगइन गरी अवधि थप गर्नुहोस्'
+                : 'Super Admin Login & Extend License'}
+            </button>
+          </div>
+        ) : mode === 'login' ? (
           <form onSubmit={handleLoginSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 12, textAlign: 'left' }}>
             <div className="form-field">
               <label className="form-label" htmlFor="login-officer-name">
@@ -210,14 +340,6 @@ export const LockScreen: React.FC<Props> = ({
               </div>
             </div>
 
-            {usingDefaultPin && (
-              <div className="login-default-hint">
-                {lang === 'ne'
-                  ? 'सुरुवाती डिफल्ट PIN: 1234 (लगइन पछि Settings बाट परिवर्तन गर्न सकिन्छ)'
-                  : 'Default initial PIN: 1234 (can be changed anytime in Backup & Settings)'}
-              </div>
-            )}
-
             {error && <div className="form-error" style={{ marginBottom: 0 }}>{error}</div>}
 
             <button
@@ -230,14 +352,31 @@ export const LockScreen: React.FC<Props> = ({
               {lang === 'ne' ? 'लगइन गर्नुहोस्' : 'Sign In / Unlock'}
             </button>
 
-            <div style={{ textAlign: 'center', marginTop: 2 }}>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 8,
+                marginTop: 2,
+                flexWrap: 'wrap',
+              }}
+            >
               <button
                 type="button"
                 className="login-link-btn"
                 onClick={() => switchMode('forgot')}
               >
                 <KeyRound size={13} />
-                {lang === 'ne' ? 'PIN बिर्सिनुभयो? (Forgot PIN)' : 'Forgot PIN? Recover Access'}
+                {lang === 'ne' ? 'PIN बिर्सिनुभयो?' : 'Forgot PIN?'}
+              </button>
+              <button
+                type="button"
+                className="login-link-btn"
+                onClick={onOpenSuperAdmin}
+              >
+                <Crown size={13} />
+                {lang === 'ne' ? 'सुपर एडमिन / लाइसेन्स' : 'Super Admin / License'}
               </button>
             </div>
           </form>

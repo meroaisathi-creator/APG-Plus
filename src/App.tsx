@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   Bell,
+  Clock,
   FileSpreadsheet,
   HardDrive,
   History,
@@ -30,6 +31,7 @@ import { OfficialLettersView } from './components/OfficialLettersView';
 import { ReportsView } from './components/ReportsView';
 import { SettingsView } from './components/SettingsView';
 import { StartupAlertModal } from './components/StartupAlertModal';
+import { SuperAdminLicenseModal } from './components/SuperAdminLicenseModal';
 import { getBgApi } from './services/api';
 import type {
   AppSettingsInfo,
@@ -40,6 +42,8 @@ import type {
   GuaranteeHistory,
   GuaranteeInput,
   Language,
+  LicenseStatusInfo,
+  SuperAdminLicensePayload,
 } from './types/guarantee';
 import { adToBsString, formatBsReadable, getFiscalYearFromAd, getTodayNepalAd } from './utils/bsDate';
 import { t } from './utils/i18n';
@@ -74,7 +78,8 @@ export const App: React.FC = () => {
     }
   });
   const [locked, setLocked] = useState<boolean>(true);
-  const [usingDefaultPin, setUsingDefaultPin] = useState<boolean>(false);
+  const [license, setLicense] = useState<LicenseStatusInfo | null>(null);
+  const [showSuperAdminModal, setShowSuperAdminModal] = useState<boolean>(false);
   const [booting, setBooting] = useState<boolean>(true);
 
   const toggleSidebar = useCallback(() => {
@@ -147,7 +152,7 @@ export const App: React.FC = () => {
       setAllGuarantees(fullList);
       setRecentHistory(hist);
       setSettings(sett);
-      setUsingDefaultPin(sett.usingDefaultPin);
+      setLicense(sett.license);
       return dash;
     },
     [api, filters]
@@ -157,15 +162,18 @@ export const App: React.FC = () => {
     let active = true;
     (async () => {
       try {
-        const pinStatus = await api.checkPinStatus();
+        const [pinStatus, licStatus] = await Promise.all([
+          api.checkPinStatus(),
+          api.getLicenseStatus(),
+        ]);
         if (!active) return;
-        setLocked(pinStatus.pinEnabled);
-        setUsingDefaultPin(pinStatus.usingDefaultPin);
+        setLicense(licStatus);
+        setLocked(pinStatus.pinEnabled || licStatus.isExpired);
         const dash = await refreshAll(DEFAULT_FILTERS);
         if (!active) return;
         const alertCount =
           dash.expiredCount + dash.expiring30Count + dash.pendingVerificationCount;
-        if (!pinStatus.pinEnabled && alertCount > 0 && !startupAlertShownOnce) {
+        if (!pinStatus.pinEnabled && !licStatus.isExpired && alertCount > 0 && !startupAlertShownOnce) {
           setShowStartupAlerts(true);
           setStartupAlertShownOnce(true);
         }
@@ -344,6 +352,23 @@ export const App: React.FC = () => {
     }
   };
 
+  const handleUpdateLicenseBySuperAdmin = async (payload: SuperAdminLicensePayload) => {
+    const res = await api.updateLicenseBySuperAdmin(payload);
+    if (res.ok && res.data) {
+      setLicense(res.data);
+      await refreshAll();
+      if (!res.data.isExpired && settings && !settings.pinEnabled) {
+        setLocked(false);
+      }
+      notify(
+        lang === 'ne'
+          ? 'सफ्टवेयर लाइसेन्स सफलतापूर्वक अद्यावधिक भयो।'
+          : 'Software license updated successfully.'
+      );
+    }
+    return res;
+  };
+
   if (booting) {
     return (
       <div className="lock-screen">
@@ -354,39 +379,68 @@ export const App: React.FC = () => {
     );
   }
 
-  if (locked) {
+  const superAdminModalNode = showSuperAdminModal ? (
+    <SuperAdminLicenseModal
+      lang={lang}
+      license={license}
+      onVerifySuperAdmin={(code) => api.verifySuperAdmin(code)}
+      onUpdateLicense={handleUpdateLicenseBySuperAdmin}
+      onClose={() => setShowSuperAdminModal(false)}
+    />
+  ) : null;
+
+  if (locked || license?.isExpired) {
     return (
-      <LockScreen
-        lang={lang}
-        onChangeLang={setLang}
-        logoDataUrl={settings?.municipalityLogoDataUrl}
-        defaultOfficerName={settings?.defaultOfficerName}
-        usingDefaultPin={usingDefaultPin}
-        onUnlock={async (pin, officerName) => {
-          const res = await api.verifyPin(pin);
-          if (res.valid) {
-            await completeUnlock(officerName);
-            return true;
-          }
-          return false;
-        }}
-        onRecover={async (recoveryCode, newPin, officerName) => {
-          const res = await api.recoverPin(recoveryCode, newPin);
-          if (res.ok) {
-            await completeUnlock(officerName);
-            notify(
-              res.data?.pinReset
-                ? lang === 'ne'
-                  ? 'मास्टर कोडबाट नयाँ PIN सेभ भई प्रणाली अनलक भयो।'
-                  : 'New PIN saved and system unlocked via Master Recovery Code.'
-                : lang === 'ne'
-                ? 'मास्टर कोडबाट प्रणाली अनलक भयो।'
-                : 'System unlocked via Master Recovery Code.'
-            );
-          }
-          return res;
-        }}
-      />
+      <>
+        <LockScreen
+          lang={lang}
+          onChangeLang={setLang}
+          logoDataUrl={settings?.municipalityLogoDataUrl}
+          defaultOfficerName={settings?.defaultOfficerName}
+          license={license}
+          onOpenSuperAdmin={() => setShowSuperAdminModal(true)}
+          onUnlock={async (pin, officerName) => {
+            if (license?.isExpired) return false;
+            const res = await api.verifyPin(pin);
+            if (res.valid) {
+              await completeUnlock(officerName);
+              return true;
+            }
+            return false;
+          }}
+          onRecover={async (recoveryCode, newPin, officerName) => {
+            if (license?.isExpired) {
+              return {
+                ok: false,
+                error:
+                  lang === 'ne'
+                    ? 'पहिले सुपर एडमिनमार्फत लाइसेन्स अवधि थप गर्नुहोस्।'
+                    : 'Please extend the software license via Super Admin first.',
+              };
+            }
+            const res = await api.recoverPin(recoveryCode, newPin);
+            if (res.ok) {
+              await completeUnlock(officerName);
+              notify(
+                res.data?.pinReset
+                  ? lang === 'ne'
+                    ? 'मास्टर कोडबाट नयाँ PIN सेभ भई प्रणाली अनलक भयो।'
+                    : 'New PIN saved and system unlocked via Master Recovery Code.'
+                  : lang === 'ne'
+                  ? 'मास्टर कोडबाट प्रणाली अनलक भयो।'
+                  : 'System unlocked via Master Recovery Code.'
+              );
+            }
+            return res;
+          }}
+        />
+        {superAdminModalNode}
+        {toast && (
+          <div className={`toast ${toast.error ? 'error' : ''}`} role="status">
+            {toast.text}
+          </div>
+        )}
+      </>
     );
   }
 
@@ -579,13 +633,15 @@ export const App: React.FC = () => {
             <div className="topbar-left">
               <h1 className="topbar-title">वीरेन्द्रनगर नगरपालिका, सुर्खेत</h1>
               <div className="topbar-meta tabular">
-                <span style={{ fontWeight: 700, color: '#1e3a5f' }}>
+                <span style={{ fontWeight: 700, color: '#1e3a5f', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                   {lang === 'ne'
                     ? navTitle[nav]
-                    : `${t('ne', nav === 'dashboard' ? 'navDashboard' : nav === 'guarantees' ? 'navGuarantees' : nav === 'letters' ? 'navLetters' : nav === 'reports' ? 'navReports' : nav === 'history' ? 'navHistory' : 'navSettings')} (${navTitle[nav]})`}
+                    : nav === 'dashboard'
+                    ? `ड्यासबोर्ड (${navTitle[nav]})`
+                    : navTitle[nav]}
                 </span>
                 <span>•</span>
-                <span>
+                <span style={{ flexShrink: 0 }}>
                   {formatBsReadable(todayBs, lang)} ({todayAd})
                 </span>
                 <span className="fy-chip">FY {currentFy}</span>
@@ -594,6 +650,46 @@ export const App: React.FC = () => {
           </div>
 
           <div className="topbar-right">
+            {license &&
+              !license.isExpired &&
+              (license.licenseType === 'TRIAL' ||
+                (license.daysRemaining !== null && license.daysRemaining <= 7)) && (
+                <button
+                  type="button"
+                  onClick={() => setShowSuperAdminModal(true)}
+                  title={
+                    lang === 'ne'
+                      ? 'सुपर एडमिन लगइन गरी अवधि थप गर्नुहोस्'
+                      : 'Click to extend or manage license as Super Admin'
+                  }
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 5,
+                    padding: '5px 10px',
+                    borderRadius: 999,
+                    border: '1px solid #fed7aa',
+                    background: '#fff7ed',
+                    color: '#9a3412',
+                    fontSize: 12,
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    fontFamily: 'inherit',
+                  }}
+                >
+                  <Clock size={13} />
+                  <span className="tabular">
+                    {license.licenseType === 'TRIAL'
+                      ? lang === 'ne'
+                        ? `परीक्षण: ${license.daysRemaining} दिन`
+                        : `Trial: ${license.daysRemaining}d`
+                      : lang === 'ne'
+                      ? `म्याद: ${license.daysRemaining} दिन`
+                      : `Expires: ${license.daysRemaining}d`}
+                  </span>
+                </button>
+              )}
+
             {totalAlertCount > 0 && (
               <button
                 className="btn btn-alert btn-sm"
@@ -762,6 +858,7 @@ export const App: React.FC = () => {
                   }}
                   onLoadSamples={handleLoadSamples}
                   onRemoveSamples={handleRemoveSamples}
+                  onOpenLicenseManager={() => setShowSuperAdminModal(true)}
                 />
               )}
             </>
@@ -833,6 +930,9 @@ export const App: React.FC = () => {
           onClose={() => setActiveAction(null)}
         />
       )}
+
+      {/* Super Admin License Modal */}
+      {superAdminModalNode}
 
       {/* Toast Notification */}
       {toast && (

@@ -31,6 +31,9 @@ const api: BgTrackerApi = {
   disablePin: (currentPin: string) => ipcRenderer.invoke('bg:pin:disable', currentPin),
   recoverPin: (recoveryCode: string, newPin?: string) =>
     ipcRenderer.invoke('bg:pin:recover', recoveryCode, newPin),
+  getLicenseStatus: () => ipcRenderer.invoke('bg:license:status'),
+  verifySuperAdmin: (code: string) => ipcRenderer.invoke('bg:license:verifySuperAdmin', code),
+  updateLicenseBySuperAdmin: (payload) => ipcRenderer.invoke('bg:license:update', payload),
   updateSmsConfig: (patch) => ipcRenderer.invoke('bg:sms:updateConfig', patch),
   getSmsLogs: (limit?: number) => ipcRenderer.invoke('bg:sms:logs', limit),
   sendTestSms: (recipientOverride?: string) => ipcRenderer.invoke('bg:sms:test', recipientOverride),

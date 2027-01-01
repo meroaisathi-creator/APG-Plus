@@ -24,6 +24,8 @@ import type {
   GuaranteeInput,
   GuaranteeStatus,
   HistoryActionType,
+  LicenseStatusInfo,
+  LicenseType,
   OperationResult,
   RenewPayload,
   SmsConfig,
@@ -31,6 +33,7 @@ import type {
   SmsLogEntry,
   SmsProvider,
   StatusTransitionPayload,
+  SuperAdminLicensePayload,
   VerificationPayload,
 } from '../src/types/guarantee';
 import {
@@ -175,15 +178,37 @@ const DEFAULT_SETTINGS: Record<string, string> = {
   sms_custom_text_param: 'text',
   sms_last_auto_sent_date: '',
   sms_last_status: '',
+  license_initialized: '0',
+  license_type: 'TRIAL',
+  license_start_ad: '',
+  license_expiry_ad: '',
+  license_last_seen_ad: '',
+  license_note: '३०-दिने निःशुल्क परीक्षण संस्करण (30-Day Trial)',
+  license_updated_at: '',
+  license_sig: '',
 };
 
 const DEFAULT_LOGIN_PIN = '1234';
+const DEFAULT_TRIAL_DAYS = 30;
 const MASTER_RECOVERY_SALT = 'bnm-bgms-master-recovery-v1-salt-2083';
 const MASTER_RECOVERY_HASH =
   '6de2a9959e947522f7c866dfc1a7a2d21ec847c615f40ddb8382e4e4e99005f28e8bf843f72295b70016028b34f39bf4b513e151ccd031ca0998d47b31109c05';
+const LICENSE_HMAC_SECRET = 'NexoraDigitech::BirendranagarBGMS::LicenseVault-2083-v1';
 
 function normalizePinInput(raw: string): string {
   return fromNepaliDigits(String(raw ?? '').trim());
+}
+
+function signLicenseRecord(
+  type: string,
+  startAd: string,
+  expiryAd: string,
+  lastSeenAd: string
+): string {
+  return crypto
+    .createHmac('sha256', LICENSE_HMAC_SECRET)
+    .update(`${type}|${startAd}|${expiryAd}|${lastSeenAd}`)
+    .digest('hex');
 }
 
 function nowIso(): string {
@@ -351,6 +376,21 @@ export class DatabaseService {
       this.setSetting('pin_enabled', '1', false);
       this.setSetting('pin_using_default', '1', false);
       this.setSetting('pin_initialized', '1', false);
+    }
+
+    // Initialize 30-day Trial License automatically on first run (protected by HMAC + AES-256-GCM vault)
+    if (this.getSetting('license_initialized') !== '1' || !this.getSetting('license_start_ad')) {
+      const todayAd = this.getReferenceDateAd();
+      const expiryAd = addDaysAd(todayAd, DEFAULT_TRIAL_DAYS);
+      const sig = signLicenseRecord('TRIAL', todayAd, expiryAd, todayAd);
+      this.setSetting('license_type', 'TRIAL', false);
+      this.setSetting('license_start_ad', todayAd, false);
+      this.setSetting('license_expiry_ad', expiryAd, false);
+      this.setSetting('license_last_seen_ad', todayAd, false);
+      this.setSetting('license_note', '३०-दिने निःशुल्क परीक्षण संस्करण (30-Day Trial)', false);
+      this.setSetting('license_updated_at', nowIso(), false);
+      this.setSetting('license_sig', sig, false);
+      this.setSetting('license_initialized', '1', false);
     }
   }
 
@@ -1335,6 +1375,7 @@ export class DatabaseService {
       lastBackupAt: this.getSetting('last_backup_at') || null,
       sampleCount: sampleRow.cnt,
       smsConfig: this.getSmsConfig(),
+      license: this.getLicenseStatus(),
     };
   }
 
@@ -1419,26 +1460,28 @@ export class DatabaseService {
     return { ok: true };
   }
 
-  public recoverPin(
-    recoveryCode: string,
-    newPin?: string
-  ): { ok: boolean; error?: string; data?: { pinReset: boolean } } {
-    const normalizedCode = normalizePinInput(recoveryCode);
-    if (!normalizedCode) {
-      return { ok: false, error: 'Please enter the recovery code.' };
-    }
+  public verifySuperAdminCode(code: string): boolean {
+    const normalizedCode = normalizePinInput(code);
+    if (!normalizedCode) return false;
     const computed = hashPin(normalizedCode, MASTER_RECOVERY_SALT);
-    let validCode = false;
     try {
-      validCode = crypto.timingSafeEqual(
+      return crypto.timingSafeEqual(
         Buffer.from(computed, 'hex'),
         Buffer.from(MASTER_RECOVERY_HASH, 'hex')
       );
     } catch {
-      validCode = false;
+      return false;
     }
+  }
 
-    if (!validCode) {
+  public recoverPin(
+    recoveryCode: string,
+    newPin?: string
+  ): { ok: boolean; error?: string; data?: { pinReset: boolean } } {
+    if (!normalizePinInput(recoveryCode)) {
+      return { ok: false, error: 'Please enter the recovery code.' };
+    }
+    if (!this.verifySuperAdminCode(recoveryCode)) {
       return {
         ok: false,
         error: 'गलत रिकभरी कोड। कृपया सही मास्टर कोड प्रविष्ट गर्नुहोस्। (Invalid recovery code.)',
@@ -1452,15 +1495,158 @@ export class DatabaseService {
       }
       const salt = crypto.randomBytes(16).toString('hex');
       const hashed = hashPin(trimmedNew, salt);
-      this.setSetting('pin_salt', salt);
-      this.setSetting('pin_hash', hashed);
-      this.setSetting('pin_enabled', '1');
-      this.setSetting('pin_using_default', '0');
-      this.setSetting('pin_initialized', '1');
+      this.setSetting('pin_salt', salt, false);
+      this.setSetting('pin_hash', hashed, false);
+      this.setSetting('pin_enabled', '1', false);
+      this.setSetting('pin_using_default', '0', false);
+      this.setSetting('pin_initialized', '1', false);
+      this.persistEncrypted();
       return { ok: true, data: { pinReset: true } };
     }
 
     return { ok: true, data: { pinReset: false } };
+  }
+
+  // --- 30-Day Trial & Super Admin License Management ---
+  public getLicenseStatus(): LicenseStatusInfo {
+    const todayAd = this.getReferenceDateAd();
+    const rawType = this.getSetting('license_type');
+    const licenseType: LicenseType =
+      rawType === 'LIFETIME' || rawType === 'LICENSED' ? rawType : 'TRIAL';
+    const startDateAd = this.getSetting('license_start_ad') || todayAd;
+    const rawExpiry = this.getSetting('license_expiry_ad') || '';
+    const lastSeenAd = this.getSetting('license_last_seen_ad') || startDateAd;
+    const storedSig = this.getSetting('license_sig') || '';
+    const note = this.getSetting('license_note') || '';
+    const updatedAt = this.getSetting('license_updated_at') || null;
+
+    const expectedSig = signLicenseRecord(licenseType, startDateAd, rawExpiry, lastSeenAd);
+    let sigValid = false;
+    try {
+      sigValid =
+        Boolean(storedSig) &&
+        storedSig.length === expectedSig.length &&
+        crypto.timingSafeEqual(Buffer.from(storedSig, 'hex'), Buffer.from(expectedSig, 'hex'));
+    } catch {
+      sigValid = false;
+    }
+
+    // Detect system clock rollback (if Windows clock is set backward past lastSeenAd)
+    let clockTampered = false;
+    let effectiveTodayAd = todayAd;
+    if (isValidAdDate(lastSeenAd) && daysBetweenAd(todayAd, lastSeenAd) > 0) {
+      clockTampered = true;
+      effectiveTodayAd = lastSeenAd;
+    } else if (sigValid && isValidAdDate(lastSeenAd) && daysBetweenAd(lastSeenAd, todayAd) > 0) {
+      // Advance high-water mark cleanly when system date moves forward
+      const nextSig = signLicenseRecord(licenseType, startDateAd, rawExpiry, todayAd);
+      this.setSetting('license_last_seen_ad', todayAd, false);
+      this.setSetting('license_sig', nextSig, false);
+      this.persistEncrypted();
+    }
+
+    if (licenseType === 'LIFETIME' && sigValid) {
+      return {
+        licenseType: 'LIFETIME',
+        startDateAd,
+        expiryDateAd: null,
+        expiryDateBs: null,
+        daysRemaining: null,
+        isExpired: false,
+        clockTampered: false,
+        note,
+        updatedAt,
+      };
+    }
+
+    const expiryDateAd = isValidAdDate(rawExpiry) ? rawExpiry : addDaysAd(startDateAd, DEFAULT_TRIAL_DAYS);
+    const daysRemaining = daysBetweenAd(effectiveTodayAd, expiryDateAd);
+    const isExpired = !sigValid || daysRemaining < 0;
+
+    return {
+      licenseType,
+      startDateAd,
+      expiryDateAd,
+      expiryDateBs: tryAdToBsString(expiryDateAd),
+      daysRemaining,
+      isExpired,
+      clockTampered,
+      note,
+      updatedAt,
+    };
+  }
+
+  public updateLicenseBySuperAdmin(
+    payload: SuperAdminLicensePayload
+  ): OperationResult<LicenseStatusInfo> {
+    if (!this.verifySuperAdminCode(payload.superAdminCode)) {
+      return {
+        ok: false,
+        error: 'गलत सुपर एडमिन कोड। कृपया सही सुपर एडमिन पासकोड प्रविष्ट गर्नुहोस्। (Invalid Super Admin code.)',
+      };
+    }
+
+    const todayAd = this.getReferenceDateAd();
+    const current = this.getLicenseStatus();
+    const startAd = current.startDateAd || todayAd;
+    const ts = nowIso();
+
+    let nextType: LicenseType = 'LICENSED';
+    let nextStartAd = startAd;
+    let nextExpiryAd = '';
+    let nextNote = payload.note?.trim() || '';
+
+    if (payload.mode === 'lifetime') {
+      nextType = 'LIFETIME';
+      nextExpiryAd = '';
+      nextNote = nextNote || 'स्थायी / आजीवन नगरपालिका इजाजतपत्र (Lifetime License)';
+    } else if (payload.mode === 'reset_trial') {
+      nextType = 'TRIAL';
+      nextStartAd = todayAd;
+      nextExpiryAd = addDaysAd(todayAd, DEFAULT_TRIAL_DAYS);
+      nextNote = nextNote || '३०-दिने निःशुल्क परीक्षण संस्करण (30-Day Trial)';
+    } else if (payload.mode === 'extend_days') {
+      const days = Math.trunc(Number(payload.days));
+      if (!Number.isFinite(days) || days < 1 || days > 3650) {
+        return { ok: false, error: 'थप गरिने दिन १ देखि ३६५० बीच हुनुपर्छ। (Days must be 1–3650.)' };
+      }
+      // If active, add on top of remaining expiry; if expired, start fresh from today
+      const baseAd =
+        current.expiryDateAd &&
+        !current.isExpired &&
+        daysBetweenAd(todayAd, current.expiryDateAd) > 0
+          ? current.expiryDateAd
+          : todayAd;
+      nextType = 'LICENSED';
+      nextExpiryAd = addDaysAd(baseAd, days);
+      nextNote = nextNote || `सुपर एडमिनद्वारा +${days} दिन थप (Extended by ${days} days)`;
+    } else if (payload.mode === 'set_expiry_date') {
+      const target = (payload.expiryDateAd ?? '').trim();
+      if (!isValidAdDate(target)) {
+        return { ok: false, error: 'मान्य मिति (YYYY-MM-DD) छान्नुहोस्।' };
+      }
+      if (daysBetweenAd(todayAd, target) < 0) {
+        return { ok: false, error: 'म्याद सकिने मिति आजभन्दा पछाडिको हुनुपर्छ।' };
+      }
+      nextType = 'LICENSED';
+      nextExpiryAd = target;
+      nextNote = nextNote || `सुपर एडमिनद्वारा मिति ${target} सम्म मान्य`;
+    } else {
+      return { ok: false, error: 'Invalid license update mode.' };
+    }
+
+    const sig = signLicenseRecord(nextType, nextStartAd, nextExpiryAd, todayAd);
+    this.setSetting('license_type', nextType, false);
+    this.setSetting('license_start_ad', nextStartAd, false);
+    this.setSetting('license_expiry_ad', nextExpiryAd, false);
+    this.setSetting('license_last_seen_ad', todayAd, false);
+    this.setSetting('license_note', nextNote, false);
+    this.setSetting('license_updated_at', ts, false);
+    this.setSetting('license_sig', sig, false);
+    this.setSetting('license_initialized', '1', false);
+    this.persistEncrypted();
+
+    return { ok: true, data: this.getLicenseStatus() };
   }
 
   // --- Sample Seed Management ---

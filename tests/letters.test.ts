@@ -81,6 +81,17 @@ const SAMPLE_SETTINGS: AppSettingsInfo = {
     lastAutoSentDate: null,
     lastStatus: null,
   },
+  license: {
+    licenseType: 'TRIAL',
+    startDateAd: '2026-12-29',
+    expiryDateAd: '2027-01-28',
+    expiryDateBs: '2083-10-14',
+    daysRemaining: 30,
+    isExpired: false,
+    clockTampered: false,
+    note: '30-Day Trial',
+    updatedAt: null,
+  },
 };
 
 describe('Official Nepali Municipal Letter Templates', () => {
