@@ -188,6 +188,24 @@ const server = http.createServer(async (req, res) => {
       const { recoveryCode, newPin } = await readBody(req);
       return sendJson(res, 200, db.recoverPin(recoveryCode, newPin));
     }
+    if (p === '/api/sms/config' && req.method === 'PUT') {
+      return sendJson(res, 200, db.updateSmsConfig(await readBody(req)));
+    }
+    if (p === '/api/sms/logs' && req.method === 'GET') {
+      const limit = Number(url.searchParams.get('limit') || 30);
+      return sendJson(res, 200, db.getSmsLogs(limit));
+    }
+    if (p === '/api/sms/test' && req.method === 'POST') {
+      const { recipientOverride } = await readBody(req);
+      return sendJson(res, 200, await db.sendTestSms(recipientOverride));
+    }
+    if (p === '/api/sms/send-daily' && req.method === 'POST') {
+      return sendJson(res, 200, await db.sendDailyAlertSms('MANUAL_DAILY'));
+    }
+    if (p === '/api/sms/send-contractor' && req.method === 'POST') {
+      const { guaranteeId } = await readBody(req);
+      return sendJson(res, 200, await db.sendContractorSms(Number(guaranteeId)));
+    }
     if (p === '/api/seed/load' && req.method === 'POST') {
       return sendJson(res, 200, db.loadSampleData());
     }
@@ -227,7 +245,15 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
+// Automatic daily Bulk SMS scheduler (checks every 60 seconds in Nepal Time)
+setTimeout(() => {
+  void db.checkAndRunDailyAutoSms().catch(() => {});
+}, 8_000);
+setInterval(() => {
+  void db.checkAndRunDailyAutoSms().catch(() => {});
+}, 60_000);
+
 server.listen(PORT, '127.0.0.1', () => {
-  console.log(`[Birendranagar BG Tracker] Standalone SQLite + Web Server running on http://localhost:${PORT}`);
-  console.log(`[Birendranagar BG Tracker] SQLite DB: ${db.dbPath}`);
+  console.log(`[Birendranagar BG Tracker] Standalone Encrypted SQLite + Web Server running on http://localhost:${PORT}`);
+  console.log(`[Birendranagar BG Tracker] Encrypted DB (AES-256-GCM): ${db.dbPath}`);
 });

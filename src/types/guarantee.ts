@@ -258,9 +258,45 @@ export interface DashboardSummary {
   referenceDateAd: string;
 }
 
+export type SmsProvider = 'sparrow' | 'aakash' | 'custom';
+
+export interface SmsConfig {
+  enabled: boolean;
+  provider: SmsProvider;
+  apiUrl: string;
+  apiToken: string;
+  senderId: string;
+  recipientPhones: string;
+  sendTime: string; // HH:MM (Nepal Time)
+  alertDays: number; // 7 | 15 | 30
+  includeContractors: boolean;
+  customTokenParam: string;
+  customFromParam: string;
+  customToParam: string;
+  customTextParam: string;
+  lastAutoSentDate: string | null;
+  lastStatus: string | null;
+}
+
+export type SmsConfigPatch = Partial<Omit<SmsConfig, 'lastAutoSentDate' | 'lastStatus'>>;
+
+export interface SmsLogEntry {
+  id: number;
+  sent_at: string;
+  trigger_type: 'AUTO_DAILY' | 'MANUAL_DAILY' | 'TEST' | 'CONTRACTOR';
+  provider: SmsProvider;
+  recipients: string;
+  message_text: string;
+  status: 'SENT' | 'FAILED';
+  response_detail: string;
+  guarantee_id: number | null;
+}
+
 export interface AppSettingsInfo {
   pinEnabled: boolean;
   usingDefaultPin: boolean;
+  dbEncrypted: boolean;
+  dbEncryptionCipher: string;
   municipalityNameEn: string;
   municipalityNameNe: string;
   officeAddressEn: string;
@@ -279,6 +315,7 @@ export interface AppSettingsInfo {
   dbSizeBytes: number;
   lastBackupAt: string | null;
   sampleCount: number;
+  smsConfig: SmsConfig;
 }
 
 export type AppSettingsPatch = Partial<{
@@ -321,6 +358,11 @@ export interface BgTrackerApi {
   setPin(newPin: string, currentPin?: string): Promise<OperationResult>;
   disablePin(currentPin: string): Promise<OperationResult>;
   recoverPin(recoveryCode: string, newPin?: string): Promise<OperationResult<{ pinReset: boolean }>>;
+  updateSmsConfig(patch: SmsConfigPatch): Promise<SmsConfig>;
+  getSmsLogs(limit?: number): Promise<SmsLogEntry[]>;
+  sendTestSms(recipientOverride?: string): Promise<OperationResult<{ recipients: string[]; detail: string }>>;
+  sendDailyAlertSmsNow(): Promise<OperationResult<{ recipients: string[]; alertCount: number; contractorSent: number }>>;
+  sendContractorSms(guaranteeId: number): Promise<OperationResult<{ recipient: string; detail: string }>>;
   loadSampleData(): Promise<{ inserted: number }>;
   removeSampleData(): Promise<{ removed: number }>;
   backupDatabase(): Promise<OperationResult<{ path: string; timestamp: string }>>;

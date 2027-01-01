@@ -9,12 +9,14 @@ import type {
   GuaranteeFilters,
   GuaranteeInput,
   RenewPayload,
+  SmsConfigPatch,
   StatusTransitionPayload,
   VerificationPayload,
 } from '../src/types/guarantee';
 
 let mainWindow: BrowserWindow | null = null;
 let dbService: DatabaseService;
+let smsSchedulerTimer: NodeJS.Timeout | null = null;
 
 function getDatabasePath(): string {
   if (process.env.BG_TRACKER_DB_PATH) {
@@ -117,6 +119,19 @@ function registerIpcHandlers(): void {
   ipcMain.handle('bg:pin:disable', (_e, currentPin: string) => dbService.disablePin(currentPin));
   ipcMain.handle('bg:pin:recover', (_e, recoveryCode: string, newPin?: string) =>
     dbService.recoverPin(recoveryCode, newPin)
+  );
+
+  // Bulk SMS API & Daily Auto-Alerts
+  ipcMain.handle('bg:sms:updateConfig', (_e, patch: SmsConfigPatch) =>
+    dbService.updateSmsConfig(patch)
+  );
+  ipcMain.handle('bg:sms:logs', (_e, limit?: number) => dbService.getSmsLogs(limit));
+  ipcMain.handle('bg:sms:test', (_e, recipientOverride?: string) =>
+    dbService.sendTestSms(recipientOverride)
+  );
+  ipcMain.handle('bg:sms:sendDaily', () => dbService.sendDailyAlertSms('MANUAL_DAILY'));
+  ipcMain.handle('bg:sms:sendContractor', (_e, guaranteeId: number) =>
+    dbService.sendContractorSms(guaranteeId)
   );
 
   // Sample seed toggle
@@ -264,6 +279,14 @@ app.whenReady().then(() => {
   registerIpcHandlers();
   createWindow();
 
+  // Check for due daily automatic SMS alert shortly after startup and every 60s
+  setTimeout(() => {
+    void dbService?.checkAndRunDailyAutoSms().catch(() => {});
+  }, 8_000);
+  smsSchedulerTimer = setInterval(() => {
+    void dbService?.checkAndRunDailyAutoSms().catch(() => {});
+  }, 60_000);
+
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {
       createWindow();
@@ -272,6 +295,10 @@ app.whenReady().then(() => {
 });
 
 app.on('window-all-closed', () => {
+  if (smsSchedulerTimer) {
+    clearInterval(smsSchedulerTimer);
+    smsSchedulerTimer = null;
+  }
   if (dbService) {
     dbService.close();
   }

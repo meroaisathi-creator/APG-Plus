@@ -25,6 +25,7 @@ import { GuaranteesView } from './components/GuaranteesView';
 import { LifecycleActionModal } from './components/LifecycleActionModal';
 import { LockScreen } from './components/LockScreen';
 import { MunicipalCrest } from './components/MunicipalCrest';
+import nexoraLogo from './assets/nexora-logo.png';
 import { OfficialLettersView } from './components/OfficialLettersView';
 import { ReportsView } from './components/ReportsView';
 import { SettingsView } from './components/SettingsView';
@@ -545,6 +546,25 @@ export const App: React.FC = () => {
               {!sidebarCollapsed && <span>{t(lang, 'lockApp')}</span>}
             </button>
           )}
+
+          <div
+            className="sidebar-vendor-badge"
+            title="Powered by Nexora Digitech"
+          >
+            <img
+              src={nexoraLogo}
+              alt="Nexora Digitech"
+              className="sidebar-vendor-logo"
+            />
+            {!sidebarCollapsed && (
+              <div className="sidebar-vendor-text">
+                <div className="sidebar-vendor-sub">
+                  {lang === 'ne' ? 'प्रविधि साझेदार' : 'Powered by'}
+                </div>
+                <div className="sidebar-vendor-name">Nexora Digitech</div>
+              </div>
+            )}
+          </div>
         </div>
       </aside>
 
@@ -697,6 +717,49 @@ export const App: React.FC = () => {
                     return res;
                   }}
                   onUpdateSettings={handleUpdateSettings}
+                  onUpdateSmsConfig={async (patch) => {
+                    const updated = await api.updateSmsConfig(patch);
+                    await refreshAll();
+                    notify(
+                      lang === 'ne'
+                        ? 'Bulk SMS API तथा दैनिक अलर्ट सेटिङ सुरक्षित भयो।'
+                        : 'Bulk SMS API & daily alert settings saved.'
+                    );
+                    return updated;
+                  }}
+                  onGetSmsLogs={() => api.getSmsLogs(25)}
+                  onSendTestSms={async (recipientOverride) => {
+                    const res = await api.sendTestSms(recipientOverride);
+                    await refreshAll();
+                    if (res.ok) {
+                      notify(
+                        lang === 'ne'
+                          ? `परीक्षण SMS पठाइयो (${res.data?.recipients.join(', ')})।`
+                          : `Test SMS sent to ${res.data?.recipients.join(', ')}.`
+                      );
+                    } else {
+                      notify(res.error || 'Test SMS failed.', true);
+                    }
+                    return res;
+                  }}
+                  onSendDailyAlertNow={async () => {
+                    const res = await api.sendDailyAlertSmsNow();
+                    await refreshAll();
+                    if (res.ok) {
+                      notify(
+                        res.data?.alertCount === 0
+                          ? lang === 'ne'
+                            ? 'आज कुनै म्याद सकिएको वा ३० दिनभित्रको अलर्ट छैन।'
+                            : 'No urgent expiry or verification alerts today.'
+                          : lang === 'ne'
+                          ? `दैनिक SMS अलर्ट पठाइयो (${res.data?.recipients.length} नम्बर, ${res.data?.alertCount} अलर्ट)।`
+                          : `Daily SMS alert sent to ${res.data?.recipients.length} recipient(s) (${res.data?.alertCount} alerts).`
+                      );
+                    } else {
+                      notify(res.error || 'Failed to send daily alert SMS.', true);
+                    }
+                    return res;
+                  }}
                   onLoadSamples={handleLoadSamples}
                   onRemoveSamples={handleRemoveSamples}
                 />
@@ -743,6 +806,18 @@ export const App: React.FC = () => {
           }}
           onAction={(kind) => setActiveAction(kind)}
           onDraftLetter={handleDraftLetter}
+          onSendContractorSms={async (guaranteeId) => {
+            const res = await api.sendContractorSms(guaranteeId);
+            if (res.ok) {
+              notify(
+                lang === 'ne'
+                  ? `व्यवसायीलाई SMS ताकेता पठाइयो (${res.data?.recipient})।`
+                  : `Contractor SMS reminder sent to ${res.data?.recipient}.`
+              );
+            } else {
+              notify(res.error || 'Failed to send contractor SMS.', true);
+            }
+          }}
           onClose={() => setSelectedDetail(null)}
         />
       )}

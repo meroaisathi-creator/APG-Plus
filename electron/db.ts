@@ -23,15 +23,35 @@ import type {
   GuaranteeInput,
   GuaranteeStatus,
   HistoryActionType,
+  OperationResult,
   RenewPayload,
+  SmsConfig,
+  SmsConfigPatch,
+  SmsLogEntry,
+  SmsProvider,
   StatusTransitionPayload,
   VerificationPayload,
 } from '../src/types/guarantee';
+import {
+  decryptDatabaseBuffer,
+  encryptDatabaseBuffer,
+  isEncryptedVaultBuffer,
+  isPlaintextSqliteBuffer,
+  normalizeSqliteBufferForMemory,
+  writeFileAtomic,
+} from './cryptoVault';
 import { buildSampleSeedRecords } from './seed';
+import {
+  SMS_PROVIDER_DEFAULTS,
+  buildContractorReminderSms,
+  buildDailyAlertSms,
+  dispatchBulkSms,
+  getNepalDateTime,
+  normalizeNepalPhones,
+} from './smsService';
 
 const EMBEDDED_SCHEMA_SQL = `
 PRAGMA foreign_keys = ON;
-PRAGMA journal_mode = WAL;
 
 CREATE TABLE IF NOT EXISTS bank_guarantees (
   id                        INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -91,6 +111,18 @@ CREATE TABLE IF NOT EXISTS app_settings (
   updated_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS sms_logs (
+  id              INTEGER PRIMARY KEY AUTOINCREMENT,
+  sent_at         TEXT    NOT NULL,
+  trigger_type    TEXT    NOT NULL CHECK (trigger_type IN ('AUTO_DAILY', 'MANUAL_DAILY', 'TEST', 'CONTRACTOR')),
+  provider        TEXT    NOT NULL,
+  recipients      TEXT    NOT NULL,
+  message_text    TEXT    NOT NULL,
+  status          TEXT    NOT NULL CHECK (status IN ('SENT', 'FAILED')),
+  response_detail TEXT    NOT NULL DEFAULT '',
+  guarantee_id    INTEGER
+);
+
 CREATE INDEX IF NOT EXISTS idx_bg_fiscal_year     ON bank_guarantees(fiscal_year);
 CREATE INDEX IF NOT EXISTS idx_bg_type            ON bank_guarantees(bg_type);
 CREATE INDEX IF NOT EXISTS idx_bg_status          ON bank_guarantees(status);
@@ -101,6 +133,7 @@ CREATE INDEX IF NOT EXISTS idx_bg_expiry_ad       ON bank_guarantees(expiry_date
 CREATE INDEX IF NOT EXISTS idx_bg_archived        ON bank_guarantees(is_archived);
 CREATE INDEX IF NOT EXISTS idx_bg_number          ON bank_guarantees(bg_number);
 CREATE INDEX IF NOT EXISTS idx_history_bg_id      ON guarantee_history(guarantee_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_sms_logs_sent_at   ON sms_logs(sent_at DESC);
 `;
 
 const DEFAULT_SETTINGS: Record<string, string> = {
@@ -125,6 +158,21 @@ const DEFAULT_SETTINGS: Record<string, string> = {
   pin_using_default: '1',
   last_backup_at: '',
   initial_seed_done: '0',
+  sms_enabled: '0',
+  sms_provider: 'sparrow',
+  sms_api_url: SMS_PROVIDER_DEFAULTS.sparrow.apiUrl,
+  sms_api_token: '',
+  sms_sender_id: 'TheAlert',
+  sms_recipient_phones: '',
+  sms_send_time: '10:00',
+  sms_alert_days: '30',
+  sms_include_contractors: '0',
+  sms_custom_token_param: 'token',
+  sms_custom_from_param: 'from',
+  sms_custom_to_param: 'to',
+  sms_custom_text_param: 'text',
+  sms_last_auto_sent_date: '',
+  sms_last_status: '',
 };
 
 const DEFAULT_LOGIN_PIN = '1234';
@@ -185,7 +233,7 @@ export class DatabaseService {
       fs.mkdirSync(dir, { recursive: true });
     }
 
-    this.db = new Database(dbPath);
+    this.db = this.openEncryptedInMemory();
     this.initializeSchema();
     this.ensureDefaultSettings();
 
@@ -194,16 +242,69 @@ export class DatabaseService {
       const countRow = this.db.prepare('SELECT COUNT(*) AS cnt FROM bank_guarantees').get() as { cnt: number };
       if (seedDone !== '1' && countRow.cnt === 0) {
         this.loadSampleData();
-        this.setSetting('initial_seed_done', '1');
+        this.setSetting('initial_seed_done', '1', false);
       }
     }
 
-    this.syncExpiryStatuses();
+    this.syncExpiryStatuses(false);
+    this.persistEncrypted();
+  }
+
+  /**
+   * Loads the AES-256-GCM encrypted SQLite database into RAM so zero unencrypted bytes
+   * ever reside on disk. Transparently migrates legacy plaintext SQLite files on first run.
+   */
+  private openEncryptedInMemory(): Database.Database {
+    if (!fs.existsSync(this.dbPath)) {
+      return new Database(':memory:');
+    }
+
+    const raw = fs.readFileSync(this.dbPath);
+    if (raw.length === 0) {
+      return new Database(':memory:');
+    }
+
+    if (isEncryptedVaultBuffer(raw)) {
+      const plain = normalizeSqliteBufferForMemory(decryptDatabaseBuffer(raw));
+      return new Database(plain);
+    }
+
+    if (isPlaintextSqliteBuffer(raw)) {
+      const legacy = new Database(this.dbPath);
+      try {
+        legacy.pragma('wal_checkpoint(TRUNCATE)');
+        legacy.pragma('journal_mode = DELETE');
+        const plain = normalizeSqliteBufferForMemory(legacy.serialize());
+        legacy.close();
+        for (const suffix of ['-wal', '-shm']) {
+          const sidecar = `${this.dbPath}${suffix}`;
+          if (fs.existsSync(sidecar)) {
+            try {
+              fs.unlinkSync(sidecar);
+            } catch {
+              // ignore cleanup errors
+            }
+          }
+        }
+        return new Database(plain);
+      } catch (err) {
+        if (legacy.open) legacy.close();
+        throw err;
+      }
+    }
+
+    throw new Error('Database file is corrupted or not a valid BGMS encrypted database.');
+  }
+
+  public persistEncrypted(): void {
+    if (!this.db || !this.db.open) return;
+    const plain = this.db.serialize();
+    const encrypted = encryptDatabaseBuffer(plain);
+    writeFileAtomic(this.dbPath, encrypted);
   }
 
   private initializeSchema(): void {
     this.db.pragma('foreign_keys = ON');
-    this.db.pragma('journal_mode = WAL');
     this.db.exec(EMBEDDED_SCHEMA_SQL);
   }
 
@@ -224,11 +325,11 @@ export class DatabaseService {
     if (this.getSetting('pin_initialized') !== '1' && !this.getSetting('pin_hash')) {
       const salt = crypto.randomBytes(16).toString('hex');
       const hashed = hashPin(DEFAULT_LOGIN_PIN, salt);
-      this.setSetting('pin_salt', salt);
-      this.setSetting('pin_hash', hashed);
-      this.setSetting('pin_enabled', '1');
-      this.setSetting('pin_using_default', '1');
-      this.setSetting('pin_initialized', '1');
+      this.setSetting('pin_salt', salt, false);
+      this.setSetting('pin_hash', hashed, false);
+      this.setSetting('pin_enabled', '1', false);
+      this.setSetting('pin_using_default', '1', false);
+      this.setSetting('pin_initialized', '1', false);
     }
   }
 
@@ -243,7 +344,7 @@ export class DatabaseService {
     return row?.value ?? DEFAULT_SETTINGS[key] ?? '';
   }
 
-  public setSetting(key: string, value: string): void {
+  public setSetting(key: string, value: string, persist = true): void {
     this.db
       .prepare(
         `INSERT INTO app_settings (key, value, updated_at)
@@ -251,10 +352,14 @@ export class DatabaseService {
          ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
       )
       .run(key, value, nowIso());
+    if (persist) {
+      this.persistEncrypted();
+    }
   }
 
   public close(): void {
     if (this.db.open) {
+      this.persistEncrypted();
       this.db.close();
     }
   }
@@ -262,7 +367,7 @@ export class DatabaseService {
   /**
    * Synchronizes non-terminal statuses (`Active`, `Expiring Soon`, `Expired`) against current date.
    */
-  public syncExpiryStatuses(): void {
+  public syncExpiryStatuses(persistIfChanged = true): void {
     const todayAd = this.getReferenceDateAd();
     const rows = this.db
       .prepare(
@@ -275,15 +380,20 @@ export class DatabaseService {
       'UPDATE bank_guarantees SET status = ?, updated_at = ? WHERE id = ?'
     );
     const ts = nowIso();
+    let changed = 0;
     const tx = this.db.transaction(() => {
       for (const r of rows) {
         const nextStatus = computeLiveStatus(r.status, r.expiry_date_ad, todayAd);
         if (nextStatus !== r.status) {
           update.run(nextStatus, ts, r.id);
+          changed++;
         }
       }
     });
     tx();
+    if (changed > 0 && persistIfChanged) {
+      this.persistEncrypted();
+    }
   }
 
   private validateGuaranteeInput(input: GuaranteeInput): void {
@@ -462,7 +572,9 @@ export class DatabaseService {
       return this.getGuaranteeById(id)!;
     });
 
-    return tx();
+    const result = tx();
+    this.persistEncrypted();
+    return result;
   }
 
   public updateGuarantee(id: number, input: GuaranteeInput): BankGuarantee {
@@ -583,7 +695,9 @@ export class DatabaseService {
       return this.getGuaranteeById(id)!;
     });
 
-    return tx();
+    const result = tx();
+    this.persistEncrypted();
+    return result;
   }
 
   public renewGuarantee(payload: RenewPayload): BankGuarantee {
@@ -659,7 +773,9 @@ export class DatabaseService {
       return this.getGuaranteeById(payload.id)!;
     });
 
-    return tx();
+    const result = tx();
+    this.persistEncrypted();
+    return result;
   }
 
   public adjustApg(payload: ApgAdjustmentPayload): BankGuarantee {
@@ -718,7 +834,9 @@ export class DatabaseService {
       return this.getGuaranteeById(payload.id)!;
     });
 
-    return tx();
+    const result = tx();
+    this.persistEncrypted();
+    return result;
   }
 
   public updateVerification(payload: VerificationPayload): BankGuarantee {
@@ -762,7 +880,9 @@ export class DatabaseService {
       return this.getGuaranteeById(payload.id)!;
     });
 
-    return tx();
+    const result = tx();
+    this.persistEncrypted();
+    return result;
   }
 
   public markReleased(payload: StatusTransitionPayload): BankGuarantee {
@@ -820,7 +940,9 @@ export class DatabaseService {
       return this.getGuaranteeById(payload.id)!;
     });
 
-    return tx();
+    const result = tx();
+    this.persistEncrypted();
+    return result;
   }
 
   public archiveGuarantee(payload: StatusTransitionPayload): BankGuarantee {
@@ -852,7 +974,9 @@ export class DatabaseService {
       return this.getGuaranteeById(payload.id)!;
     });
 
-    return tx();
+    const result = tx();
+    this.persistEncrypted();
+    return result;
   }
 
   public restoreGuarantee(payload: StatusTransitionPayload): BankGuarantee {
@@ -885,7 +1009,9 @@ export class DatabaseService {
       return this.getGuaranteeById(payload.id)!;
     });
 
-    return tx();
+    const result = tx();
+    this.persistEncrypted();
+    return result;
   }
 
   public listGuarantees(filters: GuaranteeFilters = {}): BankGuarantee[] {
@@ -1164,6 +1290,8 @@ export class DatabaseService {
     return {
       pinEnabled: this.isPinEnabled(),
       usingDefaultPin: this.isUsingDefaultPin(),
+      dbEncrypted: true,
+      dbEncryptionCipher: 'AES-256-GCM',
       municipalityNameEn: this.getSetting('municipality_name_en'),
       municipalityNameNe: this.getSetting('municipality_name_ne'),
       officeAddressEn: this.getSetting('office_address_en'),
@@ -1182,6 +1310,7 @@ export class DatabaseService {
       dbSizeBytes,
       lastBackupAt: this.getSetting('last_backup_at') || null,
       sampleCount: sampleRow.cnt,
+      smsConfig: this.getSmsConfig(),
     };
   }
 
@@ -1406,24 +1535,307 @@ export class DatabaseService {
     });
 
     const inserted = tx();
-    this.syncExpiryStatuses();
+    this.syncExpiryStatuses(false);
+    this.persistEncrypted();
     return { inserted };
   }
 
   public removeSampleData(): { removed: number } {
     const info = this.db.prepare('DELETE FROM bank_guarantees WHERE is_sample = 1').run();
+    if (info.changes > 0) {
+      this.persistEncrypted();
+    }
     return { removed: info.changes };
   }
 
-  // --- Safe SQLite Backup & Verified Restore ---
+  // --- Bulk SMS API Configuration, Logs & Daily Automatic Alerts ---
+  public getSmsConfig(): SmsConfig {
+    const providerRaw = this.getSetting('sms_provider');
+    const provider: SmsProvider =
+      providerRaw === 'aakash' || providerRaw === 'custom' ? providerRaw : 'sparrow';
+    const alertDaysNum = Number(this.getSetting('sms_alert_days')) || 30;
+    return {
+      enabled: this.getSetting('sms_enabled') === '1',
+      provider,
+      apiUrl: this.getSetting('sms_api_url') || SMS_PROVIDER_DEFAULTS[provider].apiUrl,
+      apiToken: this.getSetting('sms_api_token'),
+      senderId: this.getSetting('sms_sender_id'),
+      recipientPhones: this.getSetting('sms_recipient_phones'),
+      sendTime: this.getSetting('sms_send_time') || '10:00',
+      alertDays: [7, 15, 30].includes(alertDaysNum) ? alertDaysNum : 30,
+      includeContractors: this.getSetting('sms_include_contractors') === '1',
+      customTokenParam: this.getSetting('sms_custom_token_param') || 'token',
+      customFromParam: this.getSetting('sms_custom_from_param') || 'from',
+      customToParam: this.getSetting('sms_custom_to_param') || 'to',
+      customTextParam: this.getSetting('sms_custom_text_param') || 'text',
+      lastAutoSentDate: this.getSetting('sms_last_auto_sent_date') || null,
+      lastStatus: this.getSetting('sms_last_status') || null,
+    };
+  }
+
+  public updateSmsConfig(patch: SmsConfigPatch): SmsConfig {
+    if (typeof patch.enabled === 'boolean') {
+      this.setSetting('sms_enabled', patch.enabled ? '1' : '0', false);
+    }
+    if (patch.provider === 'sparrow' || patch.provider === 'aakash' || patch.provider === 'custom') {
+      this.setSetting('sms_provider', patch.provider, false);
+    }
+    if (typeof patch.apiUrl === 'string') {
+      this.setSetting('sms_api_url', patch.apiUrl.trim(), false);
+    }
+    if (typeof patch.apiToken === 'string') {
+      this.setSetting('sms_api_token', patch.apiToken.trim(), false);
+    }
+    if (typeof patch.senderId === 'string') {
+      this.setSetting('sms_sender_id', patch.senderId.trim(), false);
+    }
+    if (typeof patch.recipientPhones === 'string') {
+      this.setSetting('sms_recipient_phones', patch.recipientPhones.trim(), false);
+    }
+    if (typeof patch.sendTime === 'string' && /^\d{2}:\d{2}$/.test(patch.sendTime.trim())) {
+      this.setSetting('sms_send_time', patch.sendTime.trim(), false);
+    }
+    if (typeof patch.alertDays === 'number' && [7, 15, 30].includes(patch.alertDays)) {
+      this.setSetting('sms_alert_days', String(patch.alertDays), false);
+    }
+    if (typeof patch.includeContractors === 'boolean') {
+      this.setSetting('sms_include_contractors', patch.includeContractors ? '1' : '0', false);
+    }
+    if (typeof patch.customTokenParam === 'string') {
+      this.setSetting('sms_custom_token_param', patch.customTokenParam.trim() || 'token', false);
+    }
+    if (typeof patch.customFromParam === 'string') {
+      this.setSetting('sms_custom_from_param', patch.customFromParam.trim(), false);
+    }
+    if (typeof patch.customToParam === 'string') {
+      this.setSetting('sms_custom_to_param', patch.customToParam.trim() || 'to', false);
+    }
+    if (typeof patch.customTextParam === 'string') {
+      this.setSetting('sms_custom_text_param', patch.customTextParam.trim() || 'text', false);
+    }
+    this.persistEncrypted();
+    return this.getSmsConfig();
+  }
+
+  public getSmsLogs(limit = 30): SmsLogEntry[] {
+    return this.db
+      .prepare('SELECT * FROM sms_logs ORDER BY sent_at DESC, id DESC LIMIT ?')
+      .all(Math.max(1, Math.min(200, limit))) as SmsLogEntry[];
+  }
+
+  private logSmsAttempt(entry: Omit<SmsLogEntry, 'id'>): void {
+    this.db
+      .prepare(
+        `INSERT INTO sms_logs (
+          sent_at, trigger_type, provider, recipients, message_text,
+          status, response_detail, guarantee_id
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        entry.sent_at,
+        entry.trigger_type,
+        entry.provider,
+        entry.recipients,
+        entry.message_text,
+        entry.status,
+        entry.response_detail.slice(0, 500),
+        entry.guarantee_id
+      );
+    this.persistEncrypted();
+  }
+
+  public async sendTestSms(
+    recipientOverride?: string
+  ): Promise<OperationResult<{ recipients: string[]; detail: string }>> {
+    const cfg = this.getSmsConfig();
+    const targetRaw = recipientOverride?.trim() || cfg.recipientPhones;
+    const todayBs = tryAdToBsString(this.getReferenceDateAd()) ?? this.getReferenceDateAd();
+    const text = `Test SMS from Birendranagar Municipality BGMS (${todayBs} BS). Bulk SMS API is connected properly. - Nexora Digitech`;
+
+    const res = await dispatchBulkSms(cfg, targetRaw, text);
+    const ts = nowIso();
+    this.logSmsAttempt({
+      sent_at: ts,
+      trigger_type: 'TEST',
+      provider: cfg.provider,
+      recipients: res.recipients.join(', ') || targetRaw,
+      message_text: text,
+      status: res.ok ? 'SENT' : 'FAILED',
+      response_detail: res.ok ? res.responseText || 'OK' : res.error || 'Failed',
+      guarantee_id: null,
+    });
+    this.setSetting(
+      'sms_last_status',
+      res.ok
+        ? `Test SMS sent to ${res.recipients.length} number(s) at ${ts}`
+        : `Test SMS failed: ${res.error || 'Unknown error'}`
+    );
+
+    if (!res.ok) {
+      return { ok: false, error: res.error };
+    }
+    return {
+      ok: true,
+      data: {
+        recipients: res.recipients,
+        detail: res.responseText || 'Sent',
+      },
+    };
+  }
+
+  public async sendDailyAlertSms(
+    triggerType: 'AUTO_DAILY' | 'MANUAL_DAILY' = 'MANUAL_DAILY',
+    now: Date = new Date()
+  ): Promise<OperationResult<{ recipients: string[]; alertCount: number; contractorSent: number }>> {
+    const cfg = this.getSmsConfig();
+    const summary = this.getDashboardSummary();
+    const { text, alertCount, urgentItems } = buildDailyAlertSms(summary, cfg.alertDays);
+
+    if (alertCount === 0) {
+      const msg = 'No expired, expiring, or pending verification guarantees today.';
+      if (triggerType === 'AUTO_DAILY') {
+        const { dateAd } = getNepalDateTime(now);
+        this.setSetting('sms_last_auto_sent_date', dateAd, false);
+        this.setSetting('sms_last_status', `Auto-check (${dateAd}): ${msg}`);
+      }
+      return { ok: true, data: { recipients: [], alertCount: 0, contractorSent: 0 } };
+    }
+
+    const res = await dispatchBulkSms(cfg, cfg.recipientPhones, text);
+    const ts = nowIso();
+    this.logSmsAttempt({
+      sent_at: ts,
+      trigger_type: triggerType,
+      provider: cfg.provider,
+      recipients: res.recipients.join(', ') || cfg.recipientPhones,
+      message_text: text,
+      status: res.ok ? 'SENT' : 'FAILED',
+      response_detail: res.ok ? res.responseText || 'OK' : res.error || 'Failed',
+      guarantee_id: null,
+    });
+
+    if (!res.ok) {
+      this.setSetting(
+        'sms_last_status',
+        `${triggerType === 'AUTO_DAILY' ? 'Auto' : 'Manual'} SMS failed: ${res.error || 'Error'}`
+      );
+      return { ok: false, error: res.error };
+    }
+
+    let contractorSent = 0;
+    if (cfg.includeContractors) {
+      const urgentContractors = urgentItems.filter((g) => {
+        const days = daysBetweenAd(summary.referenceDateAd, g.expiry_date_ad);
+        return days <= 15 && normalizeNepalPhones(g.contact_phone).length > 0;
+      });
+      for (const g of urgentContractors) {
+        const cText = buildContractorReminderSms(g, summary.referenceDateAd);
+        const cRes = await dispatchBulkSms(cfg, g.contact_phone, cText);
+        this.logSmsAttempt({
+          sent_at: nowIso(),
+          trigger_type: 'CONTRACTOR',
+          provider: cfg.provider,
+          recipients: cRes.recipients.join(', ') || g.contact_phone,
+          message_text: cText,
+          status: cRes.ok ? 'SENT' : 'FAILED',
+          response_detail: cRes.ok ? cRes.responseText || 'OK' : cRes.error || 'Failed',
+          guarantee_id: g.id,
+        });
+        if (cRes.ok) contractorSent++;
+      }
+    }
+
+    const { dateAd } = getNepalDateTime(now);
+    if (triggerType === 'AUTO_DAILY') {
+      this.setSetting('sms_last_auto_sent_date', dateAd, false);
+    }
+    this.setSetting(
+      'sms_last_status',
+      `${triggerType === 'AUTO_DAILY' ? 'Auto-daily' : 'Manual'} SMS sent to ${res.recipients.length} official(s)${contractorSent > 0 ? ` + ${contractorSent} contractor(s)` : ''} (${alertCount} alerts)`
+    );
+
+    return {
+      ok: true,
+      data: {
+        recipients: res.recipients,
+        alertCount,
+        contractorSent,
+      },
+    };
+  }
+
+  public async sendContractorSms(
+    guaranteeId: number
+  ): Promise<OperationResult<{ recipient: string; detail: string }>> {
+    const g = this.getGuaranteeById(guaranteeId);
+    if (!g) return { ok: false, error: 'Bank Guarantee not found.' };
+    const phones = normalizeNepalPhones(g.contact_phone);
+    if (phones.length === 0) {
+      return {
+        ok: false,
+        error: 'यस निर्माण व्यवसायीको मान्य १०-अंकीय मोबाइल नम्बर दर्ता छैन।',
+      };
+    }
+
+    const cfg = this.getSmsConfig();
+    const text = buildContractorReminderSms(g, this.getReferenceDateAd());
+    const res = await dispatchBulkSms(cfg, phones, text);
+    const ts = nowIso();
+
+    this.logSmsAttempt({
+      sent_at: ts,
+      trigger_type: 'CONTRACTOR',
+      provider: cfg.provider,
+      recipients: phones.join(', '),
+      message_text: text,
+      status: res.ok ? 'SENT' : 'FAILED',
+      response_detail: res.ok ? res.responseText || 'OK' : res.error || 'Failed',
+      guarantee_id: g.id,
+    });
+
+    if (!res.ok) {
+      return { ok: false, error: res.error };
+    }
+
+    return {
+      ok: true,
+      data: {
+        recipient: phones[0],
+        detail: res.responseText || 'Sent',
+      },
+    };
+  }
+
+  /**
+   * Periodic check invoked by the background timer (every 60s).
+   * Sends today's automatic SMS alert once Nepal time reaches `sms_send_time`,
+   * automatically catching up if internet returns later in the day, without duplicates.
+   */
+  public async checkAndRunDailyAutoSms(now: Date = new Date()): Promise<boolean> {
+    const cfg = this.getSmsConfig();
+    if (!cfg.enabled || !cfg.apiToken.trim()) return false;
+    if (normalizeNepalPhones(cfg.recipientPhones).length === 0) return false;
+
+    const { dateAd, timeHm } = getNepalDateTime(now);
+    if (cfg.lastAutoSentDate === dateAd) return false;
+    if (timeHm < (cfg.sendTime || '10:00')) return false;
+
+    const res = await this.sendDailyAlertSms('AUTO_DAILY', now);
+    return res.ok;
+  }
+
+  // --- Safe AES-256-GCM Encrypted Backup & Verified Restore ---
   public async backupToFile(destinationPath: string): Promise<{ path: string; timestamp: string }> {
     const destDir = path.dirname(destinationPath);
     if (!fs.existsSync(destDir)) {
       fs.mkdirSync(destDir, { recursive: true });
     }
-    await this.db.backup(destinationPath);
     const ts = nowIso();
-    this.setSetting('last_backup_at', ts);
+    this.setSetting('last_backup_at', ts, false);
+    const plain = this.db.serialize();
+    const encrypted = encryptDatabaseBuffer(plain);
+    writeFileAtomic(destinationPath, encrypted);
+    this.persistEncrypted();
     return { path: destinationPath, timestamp: ts };
   }
 
@@ -1433,15 +1845,20 @@ export class DatabaseService {
     }
     let testDb: Database.Database | null = null;
     try {
-      const fd = fs.openSync(candidatePath, 'r');
-      const header = Buffer.alloc(16);
-      fs.readSync(fd, header, 0, 16, 0);
-      fs.closeSync(fd);
-      if (!header.toString('utf8').startsWith('SQLite format 3')) {
-        return { valid: false, error: 'Selected file is not a valid SQLite 3 database.' };
+      const raw = fs.readFileSync(candidatePath);
+      let sqliteBuf: Buffer;
+      if (isEncryptedVaultBuffer(raw)) {
+        sqliteBuf = normalizeSqliteBufferForMemory(decryptDatabaseBuffer(raw));
+      } else if (isPlaintextSqliteBuffer(raw)) {
+        sqliteBuf = normalizeSqliteBufferForMemory(raw);
+      } else {
+        return {
+          valid: false,
+          error: 'Selected file is neither a valid BGMS encrypted database nor a SQLite 3 database.',
+        };
       }
 
-      testDb = new Database(candidatePath, { readonly: true });
+      testDb = new Database(sqliteBuf);
       const tables = testDb
         .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
         .all() as Array<{ name: string }>;
@@ -1476,11 +1893,17 @@ export class DatabaseService {
     fs.mkdirSync(safetyDir, { recursive: true });
     const safetyBackup = path.join(safetyDir, `birendranagar_bg_pre_restore_${stamp}.db`);
 
-    // Create safety snapshot before touching active DB
-    await this.db.backup(safetyBackup);
+    // Create AES-256-GCM encrypted safety snapshot before touching active DB
+    writeFileAtomic(safetyBackup, encryptDatabaseBuffer(this.db.serialize()));
+
+    const rawSource = fs.readFileSync(sourcePath);
+    const plainRestored = normalizeSqliteBufferForMemory(
+      isEncryptedVaultBuffer(rawSource) ? decryptDatabaseBuffer(rawSource) : rawSource
+    );
+
     this.db.close();
 
-    // Remove WAL/SHM sidecar files before replacing the main DB file
+    // Remove any legacy WAL/SHM sidecar files if present
     for (const suffix of ['-wal', '-shm']) {
       const sidecar = `${this.dbPath}${suffix}`;
       if (fs.existsSync(sidecar)) {
@@ -1488,13 +1911,12 @@ export class DatabaseService {
       }
     }
 
-    fs.copyFileSync(sourcePath, this.dbPath);
-
-    // Reopen and verify schema
-    this.db = new Database(this.dbPath);
+    // Load restored database into memory, verify schema, and immediately persist encrypted
+    this.db = new Database(plainRestored);
     this.initializeSchema();
     this.ensureDefaultSettings();
-    this.syncExpiryStatuses();
+    this.syncExpiryStatuses(false);
+    this.persistEncrypted();
 
     return { restoredFrom: sourcePath, safetyBackup };
   }

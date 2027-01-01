@@ -120,6 +120,27 @@ const httpFallbackApi: BgTrackerApi = {
       method: 'POST',
       body: JSON.stringify({ recoveryCode, newPin }),
     }),
+  updateSmsConfig: (patch) =>
+    httpJson('/api/sms/config', {
+      method: 'PUT',
+      body: JSON.stringify(patch),
+    }),
+  getSmsLogs: (limit = 30) => httpJson(`/api/sms/logs?limit=${limit}`),
+  sendTestSms: (recipientOverride?: string) =>
+    httpJson<OperationResult<{ recipients: string[]; detail: string }>>('/api/sms/test', {
+      method: 'POST',
+      body: JSON.stringify({ recipientOverride }),
+    }),
+  sendDailyAlertSmsNow: () =>
+    httpJson<OperationResult<{ recipients: string[]; alertCount: number; contractorSent: number }>>(
+      '/api/sms/send-daily',
+      { method: 'POST' }
+    ),
+  sendContractorSms: (guaranteeId: number) =>
+    httpJson<OperationResult<{ recipient: string; detail: string }>>('/api/sms/send-contractor', {
+      method: 'POST',
+      body: JSON.stringify({ guaranteeId }),
+    }),
   loadSampleData: () => httpJson<{ inserted: number }>('/api/seed/load', { method: 'POST' }),
   removeSampleData: () => httpJson<{ removed: number }>('/api/seed/remove', { method: 'POST' }),
   backupDatabase: () =>

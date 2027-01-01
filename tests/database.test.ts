@@ -255,11 +255,26 @@ describe('SQLite DatabaseService (birendranagar_bg.db)', () => {
     expect(svc.disablePin('5678').ok).toBe(true);
     expect(svc.isPinEnabled()).toBe(false);
 
-    // Backup & Restore round-trip
+    // Backup & Restore round-trip (verifying both active DB and USB backup are AES-256-GCM encrypted)
     svc.loadSampleData();
+    const activeBytes = fs.readFileSync(svc.dbPath);
+    expect(activeBytes.subarray(0, 8).toString('ascii')).toBe('BGMSENC1');
+    expect(activeBytes.includes(Buffer.from('SQLite format 3'))).toBe(false);
+    expect(activeBytes.includes(Buffer.from('Bulbule'))).toBe(false);
+
     const backupPath = path.join(tmpDir, 'usb_backup_birendranagar.db');
     await svc.backupToFile(backupPath);
     expect(fs.existsSync(backupPath)).toBe(true);
+    const backupBytes = fs.readFileSync(backupPath);
+    expect(backupBytes.subarray(0, 8).toString('ascii')).toBe('BGMSENC1');
+    expect(backupBytes.includes(Buffer.from('SQLite format 3'))).toBe(false);
+
+    // Tampering with encrypted backup fails GCM authentication cleanly
+    const tamperedPath = path.join(tmpDir, 'tampered_backup.db');
+    const tampered = Buffer.from(backupBytes);
+    tampered[tampered.length - 10] ^= 0xff;
+    fs.writeFileSync(tamperedPath, tampered);
+    expect(DatabaseService.validateBackupFile(tamperedPath).valid).toBe(false);
 
     svc.removeSampleData();
     expect(svc.listGuarantees()).toHaveLength(0);
@@ -267,5 +282,69 @@ describe('SQLite DatabaseService (birendranagar_bg.db)', () => {
     const restored = await svc.restoreFromFile(backupPath);
     expect(fs.existsSync(restored.safetyBackup)).toBe(true);
     expect(svc.listGuarantees()).toHaveLength(24);
+  });
+
+  it('persists Bulk SMS API settings securely inside the encrypted database across restarts', () => {
+    const updated = svc.updateSmsConfig({
+      enabled: true,
+      provider: 'aakash',
+      apiUrl: 'https://sms.aakashsms.com/sms/v3/send/',
+      apiToken: 'super-secret-sms-token',
+      recipientPhones: '9858012345, ९८४८०५४३२१',
+      sendTime: '09:30',
+      alertDays: 15,
+      includeContractors: true,
+    });
+    expect(updated.enabled).toBe(true);
+    expect(updated.provider).toBe('aakash');
+    expect(updated.sendTime).toBe('09:30');
+
+    // Secret SMS API token must NOT appear in plaintext inside the encrypted DB file on disk
+    const rawOnDisk = fs.readFileSync(svc.dbPath);
+    expect(rawOnDisk.includes(Buffer.from('super-secret-sms-token'))).toBe(false);
+
+    // Reopening from encrypted disk preserves all SMS config cleanly
+    svc.close();
+    const reopened = new DatabaseService(svc.dbPath, {
+      autoSeedOnFirstRun: false,
+      referenceDateProvider: () => '2026-12-29',
+    });
+    try {
+      const cfg = reopened.getSmsConfig();
+      expect(cfg.enabled).toBe(true);
+      expect(cfg.provider).toBe('aakash');
+      expect(cfg.apiToken).toBe('super-secret-sms-token');
+      expect(cfg.recipientPhones).toBe('9858012345, ९८४८०५४३२१');
+      expect(cfg.alertDays).toBe(15);
+      expect(cfg.includeContractors).toBe(true);
+    } finally {
+      reopened.close();
+    }
+  });
+
+  it('transparently migrates a legacy WAL-mode plaintext SQLite file to AES-256-GCM encrypted storage', () => {
+    const legacyPath = path.join(tmpDir, 'legacy_wal.db');
+    const Database = require('better-sqlite3');
+    const rawDb = new Database(legacyPath);
+    rawDb.pragma('journal_mode = WAL');
+    rawDb.exec(`
+      CREATE TABLE app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL);
+      INSERT INTO app_settings (key, value, updated_at) VALUES ('default_officer_name', 'Legacy Officer', '2026-01-01T00:00:00Z');
+    `);
+    rawDb.close();
+
+    // Opening via DatabaseService must migrate cleanly without SQLITE_CANTOPEN
+    const migrated = new DatabaseService(legacyPath, {
+      autoSeedOnFirstRun: false,
+      referenceDateProvider: () => '2026-12-29',
+    });
+    try {
+      expect(migrated.getSetting('default_officer_name')).toBe('Legacy Officer');
+      const onDisk = fs.readFileSync(legacyPath);
+      expect(onDisk.subarray(0, 8).toString('ascii')).toBe('BGMSENC1');
+      expect(onDisk.includes(Buffer.from('Legacy Officer'))).toBe(false);
+    } finally {
+      migrated.close();
+    }
   });
 });

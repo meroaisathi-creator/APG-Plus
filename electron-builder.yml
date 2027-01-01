@@ -1,6 +1,6 @@
 appId: np.gov.birendranagarmun.bgms
 productName: Bank Guarantee Management System
-copyright: Copyright © 2026 Birendranagar Municipality, Surkhet, Nepal
+copyright: Copyright © 2026 Nexora Digitech — Built for Birendranagar Municipality, Surkhet
 directories:
   output: release
   buildResources: assets

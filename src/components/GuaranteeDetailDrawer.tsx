@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   Archive,
   CalendarPlus,
@@ -7,6 +7,7 @@ import {
   FolderOpen,
   History,
   Mail,
+  MessageSquare,
   MinusCircle,
   RotateCcw,
   ShieldCheck,
@@ -37,6 +38,7 @@ interface Props {
   onEdit: () => void;
   onAction: (action: LifecycleActionKind) => void;
   onDraftLetter: (guaranteeId: number, letterType: OfficialLetterType) => void;
+  onSendContractorSms?: (guaranteeId: number) => Promise<void>;
   onClose: () => void;
 }
 
@@ -48,8 +50,10 @@ export const GuaranteeDetailDrawer: React.FC<Props> = ({
   onEdit,
   onAction,
   onDraftLetter,
+  onSendContractorSms,
   onClose,
 }) => {
+  const [sendingSms, setSendingSms] = useState(false);
   const isClosed = g.status === 'Released' || g.status === 'Claimed';
   const apgPct = g.amount_npr > 0 ? Math.min(100, Math.round((g.apg_adjusted_npr / g.amount_npr) * 100)) : 0;
 
@@ -180,6 +184,30 @@ export const GuaranteeDetailDrawer: React.FC<Props> = ({
             >
               {lang === 'ne' ? 'दाबी पत्र' : 'Claim'}
             </button>
+            {onSendContractorSms && g.contact_phone && (
+              <button
+                className="btn btn-primary btn-sm"
+                disabled={sendingSms}
+                onClick={async () => {
+                  setSendingSms(true);
+                  try {
+                    await onSendContractorSms(g.id);
+                  } finally {
+                    setSendingSms(false);
+                  }
+                }}
+                title={g.contact_phone}
+              >
+                <MessageSquare size={13} />
+                {sendingSms
+                  ? lang === 'ne'
+                    ? 'पठाउँदै...'
+                    : 'Sending...'
+                  : lang === 'ne'
+                  ? 'SMS ताकेता'
+                  : 'Send SMS'}
+              </button>
+            )}
           </div>
 
           {/* Financial Summary Box */}

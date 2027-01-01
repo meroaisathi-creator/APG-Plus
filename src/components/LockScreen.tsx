@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowLeft, Eye, EyeOff, KeyRound, Lock, ShieldCheck, User } from 'lucide-react';
 import type { Language, OperationResult } from '../types/guarantee';
+import nexoraLogo from '../assets/nexora-logo.png';
 import { MunicipalCrest } from './MunicipalCrest';
 
 interface Props {
@@ -345,10 +346,27 @@ export const LockScreen: React.FC<Props> = ({
           </form>
         )}
 
-        <div className="login-footer-note">
-          {lang === 'ne'
-            ? 'स्थानीय SQLite डाटाबेस सुरक्षित छ • कुनै इन्टरनेट आवश्यक पर्दैन'
-            : 'Local SQLite Database Protected • Zero Internet Dependency'}
+        <div className="login-vendor-footer">
+          <div className="login-vendor-brand">
+            <img
+              src={nexoraLogo}
+              alt="Nexora Digitech"
+              className="login-vendor-logo"
+            />
+            <div style={{ textAlign: 'left', lineHeight: 1.25 }}>
+              <div style={{ fontSize: 10, fontWeight: 600, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+                {lang === 'ne' ? 'प्रविधि साझेदार / Powered by' : 'Developed & Powered by'}
+              </div>
+              <div style={{ fontSize: 13.5, fontWeight: 800, color: '#0f172a', letterSpacing: '0.01em' }}>
+                Nexora Digitech
+              </div>
+            </div>
+          </div>
+          <div style={{ fontSize: 10.5, color: '#94a3b8', marginTop: 6 }}>
+            {lang === 'ne'
+              ? 'स्थानीय SQLite डाटाबेस सुरक्षित छ • कुनै इन्टरनेट आवश्यक पर्दैन'
+              : 'Local SQLite Database Protected • Zero Internet Dependency'}
+          </div>
         </div>
       </div>
     </div>

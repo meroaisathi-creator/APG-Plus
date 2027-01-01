@@ -44,6 +44,8 @@ const SAMPLE_BG: BankGuarantee = {
 const SAMPLE_SETTINGS: AppSettingsInfo = {
   pinEnabled: false,
   usingDefaultPin: false,
+  dbEncrypted: true,
+  dbEncryptionCipher: 'AES-256-GCM',
   municipalityNameEn: 'Birendranagar Municipality',
   municipalityNameNe: 'वीरेन्द्रनगर नगरपालिका',
   officeAddressEn: 'Office of the Municipal Executive, Surkhet, Karnali Province, Nepal',
@@ -62,6 +64,23 @@ const SAMPLE_SETTINGS: AppSettingsInfo = {
   dbSizeBytes: 4096,
   lastBackupAt: null,
   sampleCount: 1,
+  smsConfig: {
+    enabled: false,
+    provider: 'sparrow',
+    apiUrl: 'https://api.sparrowsms.com/v2/sms/',
+    apiToken: '',
+    senderId: 'TheAlert',
+    recipientPhones: '',
+    sendTime: '10:00',
+    alertDays: 30,
+    includeContractors: false,
+    customTokenParam: 'token',
+    customFromParam: 'from',
+    customToParam: 'to',
+    customTextParam: 'text',
+    lastAutoSentDate: null,
+    lastStatus: null,
+  },
 };
 
 describe('Official Nepali Municipal Letter Templates', () => {

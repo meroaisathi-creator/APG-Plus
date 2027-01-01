@@ -31,6 +31,12 @@ const api: BgTrackerApi = {
   disablePin: (currentPin: string) => ipcRenderer.invoke('bg:pin:disable', currentPin),
   recoverPin: (recoveryCode: string, newPin?: string) =>
     ipcRenderer.invoke('bg:pin:recover', recoveryCode, newPin),
+  updateSmsConfig: (patch) => ipcRenderer.invoke('bg:sms:updateConfig', patch),
+  getSmsLogs: (limit?: number) => ipcRenderer.invoke('bg:sms:logs', limit),
+  sendTestSms: (recipientOverride?: string) => ipcRenderer.invoke('bg:sms:test', recipientOverride),
+  sendDailyAlertSmsNow: () => ipcRenderer.invoke('bg:sms:sendDaily'),
+  sendContractorSms: (guaranteeId: number) =>
+    ipcRenderer.invoke('bg:sms:sendContractor', guaranteeId),
   loadSampleData: () => ipcRenderer.invoke('bg:seed:load'),
   removeSampleData: () => ipcRenderer.invoke('bg:seed:remove'),
   backupDatabase: () => ipcRenderer.invoke('bg:backup'),
